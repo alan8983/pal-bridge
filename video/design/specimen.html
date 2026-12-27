@@ -52,20 +52,11 @@ h2 { font: 500 24px var(--mono); letter-spacing: .12em; text-transform: uppercas
 .pill.mist { background: var(--mist); }
 .bridge { display: inline-flex; align-items: center; height: 64px; padding: 0 36px; background: var(--card);
           border-radius: 999px; box-shadow: var(--shadow); font: 500 24px var(--mono); }
-.bar { width: 1440px; height: 80px; background: var(--mist); border-radius: 999px; padding: 8px;
-       display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; }
-.bar div { display: flex; align-items: center; justify-content: center; border-radius: 999px;
-           font: 400 24px var(--mono); color: var(--slate); }
-.bar .lit { background: var(--red); color: #fff; font-weight: 500; }
 .ask { width: 1140px; background: var(--card); border-radius: 32px; padding: 44px 56px; box-shadow: 0 24px 56px rgba(21,23,26,.10); }
 .btns { display: flex; gap: 20px; margin-top: 40px; }
 .btn { font: 600 28px var(--sans); padding: 20px 52px; border-radius: 999px; }
 .btn.in { background: var(--cobalt); color: #fff; }
 .btn.skip { background: var(--mist); font-weight: 500; }
-.sentence { width: 780px; background: var(--card); border-radius: 24px; padding: 32px 40px 40px; box-shadow: var(--shadow); }
-.sentence p { font: 500 52px/1.2 var(--serif); letter-spacing: -.01em; margin: 24px 0 0; }
-.sq { width: 132px; height: 132px; background: var(--red); border-radius: 12px; }
-.sqlab { font: 500 28px var(--mono); margin-top: 16px; }
 .end { background: var(--ink); color: var(--paper); border-radius: 24px; padding: 88px 96px; margin-top: 8px; }
 .end .head { color: var(--paper); }
 .end .cmd { font: 500 40px var(--mono); color: var(--red-dark); margin-top: 48px; }
@@ -75,37 +66,37 @@ h2 { font: 500 24px var(--mono); letter-spacing: .12em; text-transform: uppercas
 </head>
 <body>
 
-<h1>Hangout Coordinator <em>launch video</em></h1>
-<p class="lead">設計定義 v1 · 1920×1080 · 以 One Line 為底，加上 One Sentence 的揭曉卡和 One Square 的大數字</p>
+<h1>Pal-Bridge <em>launch video</em></h1>
+<p class="lead">設計定義 v1 · 1920×1080 · 以 One Line 為底，加上 One Square 的大數字</p>
 
 <h2>Colour</h2>
 <div class="row" style="gap:32px">
   <div class="sw"><i style="background:#F4F5F7"></i><b>#F4F5F7</b><span>Paper 底色</span></div>
   <div class="sw"><i style="background:#FFFFFF"></i><b>#FFFFFF</b><span>Card 對話窗、卡片</span></div>
-  <div class="sw"><i style="background:#E4E7EC"></i><b>#E4E7EC</b><span>Mist 次要膠囊、雜訊</span></div>
+  <div class="sw"><i style="background:#E4E7EC"></i><b>#E4E7EC</b><span>Mist 次要膠囊、按鈕</span></div>
   <div class="sw"><i style="background:#15171A"></i><b>#15171A</b><span>Ink 文字、結尾卡底</span></div>
   <div class="sw"><i style="background:#68707C"></i><b>#68707C</b><span>Slate 標籤、次要字</span></div>
-  <div class="sw"><i style="background:#2B50EC"></i><b>#2B50EC</b><span>Cobalt 人的動作：+1、I'm in</span></div>
-  <div class="sw"><i style="background:#9B1B30"></i><b>#9B1B30</b><span>Red 時間：時段、date、slot</span></div>
+  <div class="sw"><i style="background:#2B50EC"></i><b>#2B50EC</b><span>Cobalt 人的動作：Sent、Always</span></div>
+  <div class="sw"><i style="background:#9B1B30"></i><b>#9B1B30</b><span>Red 時間、期限、安裝指令</span></div>
 </div>
 
 <h2>Type</h2>
 <div class="row" style="gap:96px; align-items:flex-end">
-  <div><p class="spec">Numeral · Newsreader Italic 420</p><div class="numeral">2</div></div>
+  <div><p class="spec">Numeral · Newsreader Italic 420</p><div class="numeral">0</div></div>
   <div style="padding-bottom:24px">
     <p class="spec">Headline · Newsreader 96</p>
-    <div class="head">Four friends.<br><em>One movie.</em></div>
+    <div class="head">Open source<br><em>today.</em></div>
     <p class="spec" style="margin-top:48px">Title · Newsreader 56</p>
-    <div class="title">Different agents. <em class="cobalt">One plan.</em></div>
+    <div class="title">Different agents. <em class="cobalt">One bridge.</em></div>
   </div>
 </div>
 <div class="row" style="gap:96px; margin-top:64px; align-items:flex-end">
-  <div><p class="spec">UI large · IBM Plex Sans 600 / 44</p><div class="ui-l">Saturday afternoon, Alan’s Dune 3. Going?</div></div>
-  <div><p class="spec">UI · IBM Plex Sans 500 / 32</p><div class="ui-m">“I want to see Dune 3 this weekend”</div></div>
+  <div><p class="spec">UI large · IBM Plex Sans 600 / 44</p><div class="ui-l">Alan sent a link. Let it through?</div></div>
+  <div><p class="spec">UI · IBM Plex Sans 500 / 32</p><div class="ui-m">Tell Bob: ramen on Friday?</div></div>
 </div>
 <div class="row" style="gap:96px; margin-top:48px; align-items:flex-end">
-  <div><p class="spec">Label · IBM Plex Mono 500 / 24（最小字級）</p><div class="lab">Hangout Coordinator · npm install &amp;&amp; npm start</div></div>
-  <div><p class="spec">Subtitle · Noto Sans TC 500 / 36</p><div class="sub">不同的 Agent，同一個計畫。</div></div>
+  <div><p class="spec">Label · IBM Plex Mono 500 / 24（最小字級）</p><div class="lab">Pal-Bridge · npm install &amp;&amp; npm start</div></div>
+  <div><p class="spec">Subtitle · Noto Sans TC 500 / 36</p><div class="sub">不同廠牌的 Agent，接上同一座橋。</div></div>
 </div>
 
 <h2>Components</h2>
@@ -114,61 +105,38 @@ h2 { font: 500 24px var(--mono); letter-spacing: .12em; text-transform: uppercas
     <p class="spec">Agent pane 528×264 · 一個畫面最多三個</p>
     <div class="pane">
       <div class="top"><span class="agent">Muse</span><span class="lab">Alan</span></div>
-      <div class="ui-m">“I want to see Dune 3 this weekend”</div>
-      <div><span class="pill mist">Sent to friends</span></div>
+      <div class="ui-m">Tell Bob: ramen on Friday?</div>
+      <div><span class="pill plus">Sent</span></div>
     </div>
   </div>
   <div>
-    <p class="spec">Agent pane · 收到願望、按 +1</p>
+    <p class="spec">Agent pane · 收到訊息</p>
     <div class="pane">
       <div class="top"><span class="agent">Claude</span><span class="lab">Bob</span></div>
-      <div class="ui-m">Alan wants to see Dune 3</div>
-      <div><span class="pill plus">+1 · Interested</span></div>
+      <div class="ui-m">From Alan: ramen on Friday?</div>
+      <div><span class="pill mist">at the next check</span></div>
     </div>
   </div>
   <div>
-    <p class="spec">Bridge pill · 協調站只用這個膠囊表示</p>
-    <div class="bridge">Hangout Coordinator</div>
+    <p class="spec">Bridge pill · 伺服器只用這個膠囊表示</p>
+    <div class="bridge">Pal-Bridge</div>
     <p class="spec" style="margin-top:56px">Pills</p>
-    <span class="pill plus">+1 · Interested</span> &nbsp; <span class="pill mist">Sent to friends</span>
+    <span class="pill plus">Sent</span> &nbsp; <span class="pill mist">at the next check</span>
   </div>
 </div>
-
-<p class="spec" style="margin-top:72px">Slot bar · 一天七個時段，對上的那格用 Red</p>
-<div class="bar"><div>breakfast</div><div>morning</div><div>lunch</div><div class="lit">afternoon</div><div>dinner</div><div>night</div><div>late night</div></div>
 
 <div class="row" style="margin-top:72px; gap:64px">
   <div>
-    <p class="spec">Ask card · 每個 Agent 只問主人一次</p>
+    <p class="spec">Permission card · 每位好友分開設定</p>
     <div class="ask">
-      <div class="lab">Bob’s agent asks once</div>
-      <div class="ui-l" style="margin-top:20px">Saturday afternoon, Alan’s Dune 3. Going?</div>
-      <div class="btns"><span class="btn in">I’m in</span><span class="btn skip">Skip</span></div>
+      <div class="lab">Bob’s agent asks</div>
+      <div class="ui-l" style="margin-top:20px">Alan sent a link. Let it through?</div>
+      <div class="btns"><span class="btn in">Always</span><span class="btn skip">Ask each time</span><span class="btn skip">Never</span></div>
     </div>
   </div>
   <div>
-    <p class="spec">Numeral + squares · 每個大數字配同數量的方塊</p>
-    <div class="row" style="gap:40px; align-items:center">
-      <div class="numeral" style="font-size:300px; margin:40px 0 -40px">2</div>
-      <div>
-        <div class="row" style="gap:28px">
-          <div><div class="sq"></div><div class="sqlab">date</div></div>
-          <div><div class="sq"></div><div class="sqlab">slot</div></div>
-        </div>
-      </div>
-    </div>
-  </div>
-</div>
-
-<p class="spec" style="margin-top:72px">Sentence card · 同一句話一字不差出現在兩個不同 Agent 的卡上（全片的揭曉）</p>
-<div class="row">
-  <div class="sentence">
-    <div class="top" style="display:flex;justify-content:space-between;align-items:center"><span class="agent">Muse</span><span class="lab">Alan</span></div>
-    <p><span class="cobalt">Saturday afternoon,</span> Dune 3 with Alan and Bob.</p>
-  </div>
-  <div class="sentence">
-    <div class="top" style="display:flex;justify-content:space-between;align-items:center"><span class="agent">Claude</span><span class="lab">Bob</span></div>
-    <p><span class="cobalt">Saturday afternoon,</span> Dune 3 with Alan and Bob.</p>
+    <p class="spec">Numeral · LLM calls on the bridge</p>
+    <div class="numeral" style="font-size:300px; margin:40px 0 -40px">0</div>
   </div>
 </div>
 
@@ -176,7 +144,7 @@ h2 { font: 500 24px var(--mono); letter-spacing: .12em; text-transform: uppercas
 <div class="end">
   <div class="head">Open source <em>today.</em></div>
   <div class="cmd">$ npm install &amp;&amp; npm start</div>
-  <div class="meta">github.com/alan8983/hangout-coordinator · MIT</div>
+  <div class="meta">github.com/alan8983/pal-bridge · MIT</div>
   <div class="small">Tested end to end on Meta Muse (Alpha). Other agents: supported by design, not yet verified.</div>
 </div>
 
