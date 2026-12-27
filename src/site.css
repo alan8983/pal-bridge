@@ -22,19 +22,43 @@ a{color:var(--accent);text-underline-offset:3px}
 .btn{display:inline-flex;align-items:center;justify-content:center;background:var(--cobalt);color:#fff;border:0;border-radius:0;padding:15px 26px;font-family:inherit;font-size:16px;font-weight:700;line-height:1.2;text-decoration:none;cursor:pointer;transition:background .15s,color .15s}
 .btn:hover{background:var(--fg);color:var(--bg)}
 
-/* The sentence to paste, and the list of Agents (invite page and landing page) */
+.brand{display:inline-flex;align-items:center;gap:10px;font-weight:900;font-size:1.3rem;line-height:1;letter-spacing:-.03em;color:var(--fg);text-decoration:none}
+.brand svg{width:38px;height:22px;fill:none;stroke:var(--accent);stroke-width:4}
+.ico{width:30px;height:30px;flex:none;fill:currentColor}
+
+/* Text to paste */
 .say{position:relative;z-index:0;background:var(--box);padding:18px 20px;margin:0 10px 26px 0;color:var(--fg);overflow-wrap:anywhere;user-select:all}
 .say::before{content:"";position:absolute;z-index:-1;inset:0;background:var(--box)}
 .say::after{content:"";position:absolute;z-index:-2;inset:10px -10px -10px 10px;background:var(--dots)}
-.agents{margin:20px 0;border-top:3px solid var(--fg)}
-.agents details{border-bottom:1px solid var(--line)}
+.say .long{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+
+.agents{margin:0 0 36px}
+/* One tile per Agent, and the steps of the one pressed (invite page and landing page) */
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;border:0;margin:0;padding:0;min-width:0}
+.tiles label{position:relative;cursor:pointer;transition:opacity .15s,transform .15s}
+.tiles input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
+.tiles label>svg:not(.ico){display:block;width:100%;overflow:visible}
+.tiles text{font:900 24px var(--text,system-ui,sans-serif);fill:var(--ink);text-anchor:middle}
+.tiles label:hover{transform:translateY(-3px)}
+.tiles:has(:checked) label:not(:has(:checked)){opacity:.65}
+.tiles label:has(:checked)>svg:not(.ico){transform:scale(1.1)}
+.tiles label:has(:focus-visible){outline:3px solid var(--accent);outline-offset:3px}
+.tiles .done{grid-column:1/-1;display:flex;align-items:center;gap:14px;padding:14px 16px;border:2px solid var(--line);background:var(--box);font-weight:700}
+.tiles .done .ico{fill:var(--accent)}
+.steps{display:none;margin:32px 0 0;max-width:660px}
+@supports not selector(:has(*)){.steps{display:block}}
+.steps p,.steps h3{color:var(--fg)}
+.steps .need{border-left:6px solid var(--gold);padding-left:14px}
+.steps ol{list-style:none;margin:0;padding:0;counter-reset:s}
+.steps li{counter-increment:s;position:relative;padding:18px 0 6px 54px;border-top:3px solid var(--fg)}
+.steps li::before{content:counter(s);position:absolute;left:0;top:10px;font-weight:900;font-size:2.4rem;line-height:1.1;color:var(--accent)}
+.steps h3{font-size:1.15rem;font-weight:900;line-height:1.45;margin:0 0 14px}
+.path{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.path b{border:2px solid var(--fg);padding:5px 12px;line-height:1.4}.path i{font-style:normal}
+
 summary{cursor:pointer}
-.agents summary,.faq summary,.pick summary{display:flex;align-items:baseline;gap:12px;padding:14px 0;font-weight:700;list-style:none}
-.agents summary::-webkit-details-marker,.faq summary::-webkit-details-marker,.pick summary::-webkit-details-marker{display:none}
-.agents summary::after,.faq summary::after,.pick summary::after{content:"+";margin-left:auto;font-weight:700;font-size:1.35rem;line-height:1}
+.faq summary,.pick summary{display:flex;align-items:baseline;gap:12px;padding:14px 0;font-weight:700;list-style:none}
+.faq summary::-webkit-details-marker,.pick summary::-webkit-details-marker{display:none}
+.faq summary::after,.pick summary::after{content:"+";margin-left:auto;font-weight:700;font-size:1.35rem;line-height:1}
 [open]>summary::after{content:"−"}
-.agents summary small{font-size:.85rem;font-weight:400;color:var(--muted)}
-.agents summary .ok{color:var(--accent);font-weight:700}
-.agents details>:last-child{margin-bottom:20px}
-.agents code{overflow-wrap:anywhere;user-select:all;background:var(--soft);color:var(--fg);padding:2px 6px}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}

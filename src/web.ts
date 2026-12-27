@@ -1,11 +1,11 @@
 // Landing page (/), invite page and policy pages. Landing and invite page share the picture of the bridge (explainer.html), the look (site.css)
-// and the steps per Agent (AGENTS). A friend pastes one sentence into any Agent; the Agent connects over OAuth (oauth.ts asks for the nickname)
+// and the tiles with the steps per Agent (AGENTS). A friend pastes one sentence into any Agent; the Agent connects over OAuth (oauth.ts asks for the nickname)
 // and calls join_circle, which returns the setup steps.
 // Privacy: an invite page shows no circle name, members, counts, or who sent the invite; only which Agent product the
 // inviter uses and their invite code for it, when they chose to add them. Opening the page does not use the invite up.
 import { readFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { config } from './config.ts';
+import { config, LOGINS } from './config.ts';
 import { liveInvite } from './engine.ts';
 
 const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8');
@@ -40,7 +40,10 @@ export function page(res: ServerResponse, status: number, title: string, body: s
 ${CSS}</style></head><body><main>${body}</main></body></html>`);
 }
 
-const googleOn = !!(config.googleClientId && config.googleClientSecret);
+const loginNames = LOGINS.map((l) => l.name).join(' 或 '); // empty = nickname only
+const ARCH = '<svg viewBox="0 0 34 20" aria-hidden="true"><path d="M2 18Q17 -10 32 18M0 18H34"/></svg>';
+/** How someone gets back to the same account while authorizing. */
+const sameLogin = `${loginNames && `用同一個 ${loginNames} 帳號，或`}填通行碼`;
 
 /** The sentence for Muse, which adds the connector by itself. Without the Client ID (oauth.ts), it may ask the user for one. */
 const museSentence = (inviteUrl?: string) =>
@@ -53,24 +56,31 @@ const connectedSentence = (inviteUrl?: string) =>
     ? `我接好「Pal-Bridge」了，請用 join_circle 加入這個邀請：${inviteUrl}，再照它回傳的 next_steps 一步一步問我。`
     : '我接好「Pal-Bridge」了，請呼叫 get_my_circles，再照它回傳的 next_steps 一步一步幫我設定。';
 
-const MCP = `<code>${esc(`${config.publicUrl}/mcp`)}</code>`;
-/** key: as in new_invite_link. who: who can connect (looked up 2026-12); empty for the one we tested. */
-const AGENTS = [
-  { key: 'muse', name: 'Muse', url: 'https://muse.ai', who: '',
-    how: '直接貼到對話裡。Muse 會自己新增 connector，跳出兩次批准時按同意。如果要你填「用戶端編號」，填 muse。' },
-  { key: 'claude', name: 'Claude', url: 'https://claude.ai', who: 'Claude Duet 要付費方案，英國、歐洲經濟區和瑞士不能用。',
-    how: `先到「設定 → Connectors」新增自訂 connector，網址填 ${MCP}，再把這句話貼到對話裡。` },
-  { key: 'chatgpt', name: 'ChatGPT', url: 'https://chatgpt.com', who: 'Business、Enterprise、Edu 可以用，個人方案官方沒有寫明。',
-    how: `先到「設定 → Connectors」（要開開發者模式）新增，網址填 ${MCP}，再把這句話貼到對話裡。` },
-  { key: 'gemini', name: 'Gemini', url: 'https://gemini.google.com', who: '限美國、英文介面的個人帳號。',
-    how: `要用電腦開 gemini.google.com：設定 → Connected Apps（沒看到就先點 Personal Intelligence）→ Custom apps → Add a custom app，網址填 ${MCP}，Client ID 留空，登入後按 Connect。之後手機版也能用。再把這句話貼到對話裡（不要用臨時對話）。` },
-  { key: 'grok', name: 'Grok', url: 'https://grok.com', who: '要 X Premium 以上。',
-    how: `先在電腦版新增自訂 connector，網址填 ${MCP}，再把這句話貼到對話裡。` },
+/**
+ * key: as in new_invite_link. need: who can connect (looked up 2026-12). path: what to press to add a connector; none for Muse, which adds it by itself.
+ * tested: we have run it ourselves. shape: its cut-paper tile, [left, top, fill, points].
+ */
+type AgentTile = { key: string; name: string; url?: string; need?: string; path?: string[]; tested?: boolean; note?: string; chat?: string; shape: [number, number, string, string] };
+const AGENTS: AgentTile[] = [
+  { key: 'muse', name: 'Muse', url: 'https://muse.ai', tested: true,
+    shape: [170, 5, '#5e9bea', '314,79 283,116 250,126 215,116 181,78 195,51 217,17 272,28 319,48'] },
+  { key: 'claude', name: 'Claude', url: 'https://claude.ai', need: '付費方案，英國、歐洲經濟區和瑞士不能用', path: ['設定', 'Connectors', '新增自訂 connector'],
+    shape: [340, 114, '#e0875f', '483,197 458,215 419,230 387,225 360,202 357,155 397,130 442,130 470,158'] },
+  { key: 'chatgpt', name: 'ChatGPT', url: 'https://chatgpt.com', need: 'Business、Enterprise 或 Edu 方案（個人方案官方沒寫明）', path: ['設定', 'Connectors', '打開開發者模式', '新增'],
+    shape: [279, 297, '#3dae93', '424,390 392,417 358,418 323,406 294,373 306,337 341,309 365,320 413,348'] },
+  { key: 'gemini', name: 'Gemini', url: 'https://gemini.google.com', need: '美國的個人帳號、英文介面', path: ['電腦開 gemini.google.com', '設定', 'Connected Apps（可能在 Personal Intelligence 裡）', 'Custom apps', 'Add a custom app'], note: 'Client ID 留空，登入後按 Connect。', chat: '（不要用臨時對話）',
+    shape: [60, 306, '#a48ae6', '203,386 195,406 140,419 114,412 77,369 92,350 120,327 170,325 200,343'] },
+  { key: 'grok', name: 'Grok', url: 'https://grok.com', need: 'X Premium 以上', path: ['電腦開 grok.com', '新增自訂 connector'],
+    shape: [0, 119, '#8d93a1', '149,188 130,223 89,237 48,226 11,185 17,157 54,137 111,133 139,145'] },
+  { key: 'other', name: '別的', need: '支援 MCP 和 OAuth', path: ['設定', 'Connectors 或 MCP', '新增'],
+    shape: [0, 0, '#efe9dc', '146,60 128,104 84,118 40,110 12,74 22,34 62,12 112,16 140,34'] },
 ];
 
-/** A sentence to paste, with its copy button. Where the clipboard is refused (in-app browsers), the sentence is left selected. */
-const say = (text: string) => `<p class="say">${esc(text)}</p><p><button type="button" class="btn" onclick="copy(this)">複製</button></p>`;
-const COPY = `<script>
+export const icon = (d: string) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+
+/** Text to paste, with its copy button. long: two lines of it show. Where the clipboard is refused (in-app browsers), the text is left selected. */
+export const say = (text: string, long = false) => `<p class="say">${long ? `<span class="long">${esc(text)}</span>` : esc(text)}</p><p><button type="button" class="btn" onclick="copy(this)">複製</button></p>`;
+export const COPY = `<script>
 async function copy(b) {
   const s = b.parentElement.previousElementSibling;
   try { await navigator.clipboard.writeText(s.textContent); b.textContent = '已複製'; }
@@ -79,40 +89,55 @@ async function copy(b) {
 }
 </script>`;
 
-/** One Agent in the list: what it takes, the steps, the sentence to paste. Only Muse adds the connector by itself; on the others the person does it first (how). */
-const agentRow = (a: typeof AGENTS[number], open: boolean, inviteUrl?: string, code?: string | null) =>
-  `<details name="agent"${open ? ' open' : ''}><summary>${a.name} ${a.who ? '<small>設計上支援</small>' : '<small class="ok">已實測</small>'}</summary>${
-    a.who && `<p>${a.who}</p>`}<p>${a.how}</p>${say((a.who ? connectedSentence : museSentence)(inviteUrl))}<p>還沒有 ${a.name}？<a href="${a.url}">去看看</a>${
-    code ? `，朋友的邀請碼：<b>${esc(code)}</b>` : ''}</p></details>`;
+const tile = (a: AgentTile, on: boolean) => {
+  const [x, y, fill, points] = a.shape;
+  return `<label><input type="radio" name="agent" value="${a.key}" aria-label="${a.name === '別的' ? '別的 Agent' : a.name}"${on ? ' checked' : ''}><svg viewBox="${x} ${y} 160 132" aria-hidden="true"><polygon points="${points}" transform="translate(7 7)" fill="url(#tile-dots)"/><polygon points="${points}" fill="${fill}"/><text x="${x + 80}" y="${y + 73}">${a.name}</text></svg></label>`;
+};
+
+/** What to do in one Agent. Only Muse adds the connector by itself; on the others the person does it first (path). */
+const steps = (a: AgentTile, inviteUrl?: string, code?: string | null) => {
+  const name = a.key === 'other' ? '你的 Agent' : a.name;
+  return `<div class="steps for-${a.key}">${a.need ? `<p class="need"><b>${name} 要符合：</b>${a.need}</p>` : ''}
+<ol>${a.path ? `
+<li><h3>在 ${name} 新增 connector</h3><p class="path">${a.path.map((s) => `<b>${s}</b>`).join('<i>→</i>')}</p></li>
+<li><h3>網址填這個</h3>${say(`${config.publicUrl}/mcp`)}${a.note ? `<p>${a.note}</p>` : ''}</li>` : ''}
+<li><h3>把這句話傳給 ${name}${a.chat ?? ''}</h3>${say((a.path ? connectedSentence : museSentence)(inviteUrl), true)}</li>${a.path ? '' : `
+<li><h3>${name} 問你兩次，都按同意；問用戶端編號，填 muse</h3></li>`}${inviteUrl ? '' : `
+<li><h3>跟 ${name} 說「我要邀朋友」，把連結傳給朋友</h3></li>`}
+</ol>${a.tested ? '' : `<p>我們還沒親自測過${a.key === 'other' ? '這一種' : ` ${name}`}，步驟可能有出入。</p>`}${a.url ? `
+<p><a href="${a.url}">還沒有 ${name}？到官網取得</a>${code ? `　朋友的邀請碼：<b>${esc(code)}</b>` : ''}</p>` : ''}</div>`;
+};
+
+/** Tiles, one per Agent, all equal: we don't know which one a visitor uses. Pressing one shows its steps. */
+const picker = (open: string | null, inviteUrl?: string, code?: string | null) => `<style>${[...AGENTS.map((a) => a.key), 'connected'].map((k) => `.agents:has([value=${k}]:checked) .for-${k}`).join(',')}{display:block}</style>
+<div class="agents"><svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><pattern id="tile-dots" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(30)"><circle cx="4" cy="4" r="2.4" fill="var(--dot)"/></pattern></defs></svg>
+<fieldset class="tiles" aria-label="你用的 Agent">${AGENTS.map((a) => tile(a, a.key === open)).join('')}${inviteUrl ? `<label class="done"><input type="radio" name="agent" value="connected">${icon('<path d="M9 20L1 12l3-3 5 5L20 3l3 3z"/>')}我的 Agent 已經接過 Pal-Bridge</label>` : ''}</fieldset>
+${AGENTS.map((a) => steps(a, inviteUrl, a.key === open ? code : null)).join('\n')}${inviteUrl ? `
+<div class="steps for-connected"><ol><li><h3>把這句話傳給接過的那個 Agent</h3>${say(connectedSentence(inviteUrl), true)}</li></ol>
+<p>想換成別的 Agent：在上面選它，授權時${sameLogin}，就會回到同一個帳號。</p></div>` : ''}</div>${COPY}`;
 
 function invitePage(res: ServerResponse, inviteUrl: string, inv: { agent: string | null; agent_code: string | null }) {
-  const open = inv.agent ?? 'muse';
-  page(res, 200, '朋友邀你接上 Pal-Bridge', `<style>
+  page(res, 200, '朋友邀你用 Agent 互傳訊息', `<style>
 main{max-width:1120px}
-h1{font-size:clamp(2.3rem,5vw,3.8rem);line-height:1.12}
-@media (min-width:900px){.invite{display:grid;grid-template-columns:1fr 1fr;gap:64px;align-items:start}.invite>:first-child{position:sticky;top:24px}main{padding-top:56px}.invite h2:first-child{margin-top:0}}
+h1{font-size:clamp(2.3rem,5vw,3.8rem);line-height:1.12;margin:20px 0 24px}
+@media (min-width:900px){.invite{display:grid;grid-template-columns:1fr 1fr;gap:64px;align-items:start}.invite>:first-child{position:sticky;top:24px}main{padding-top:40px}.invite h2:first-child{margin-top:0}}
 @media (prefers-reduced-motion:reduce){.invite{display:block}.invite>:first-child{position:static}.invite h2:first-child{margin-top:48px}}
 </style>
-<h1><span>朋友邀你接上</span> <span>Pal-Bridge</span></h1>
-<p>各用各的 Agent，也能互傳訊息。</p>
+<a class="brand" href="${esc(config.publicUrl)}/">${ARCH}Pal-Bridge</a>
+<h1><span>朋友邀你</span><span>用 Agent 互傳訊息</span></h1>
 <div class="invite"><div>${EXPLAINER}</div>
-<div><h2 id="join">選你用的 Agent</h2>
-<div class="agents">
-${AGENTS.map((a) => agentRow(a, a.key === open, inviteUrl, a.key === inv.agent ? inv.agent_code : null)).join('\n')}
-<details name="agent"><summary>已經接過 Pal-Bridge</summary>${say(connectedSentence(inviteUrl))}<p>想改用另一個 Agent，${googleOn
-    ? '授權時用同一個 Google 帳號登入。'
-    : '先跟原本的說「我要接另一個 Agent」拿連接碼，授權時填上，不然你會變成兩個帳號。'}</p></details>
-</div>
-<p><a href="${esc(config.publicUrl)}/privacy">隱私權政策</a>　<a href="${esc(config.publicUrl)}/terms">服務條款</a></p></div></div>${COPY}`);
+<div><h2 id="join">你用哪個 Agent？</h2>
+${picker(inv.agent_code ? inv.agent : null, inviteUrl, inv.agent_code)}
+<p><a href="${esc(config.publicUrl)}/privacy">隱私權政策</a>　<a href="${esc(config.publicUrl)}/terms">服務條款</a></p></div></div>`);
 }
 
 const LANDING = Object.entries({
   CSS,
   EXPLAINER,
   PUBLIC_URL: config.publicUrl,
-  LOGIN_STEP: googleOn ? '用 Google 登入' : '填個暱稱',
-  SAME_ACCOUNT: googleOn ? '用同一個 Google 帳號登入就好。' : '先跟原本的 Agent 要連接碼，授權時填上。',
-  AGENTS: `<div class="agents">${AGENTS.map((a, i) => agentRow(a, !i)).join('\n')}</div>${COPY}`,
+  SAME_ACCOUNT: `授權時${sameLogin}就好。`,
+  ARCH,
+  AGENTS: picker(null),
 }).reduce((html, [key, value]) => html.replaceAll(`{{${key}}}`, () => value), read('./landing.html'));
 
 /** Returns true if the request was a web route. */
@@ -137,11 +162,13 @@ const contact = config.contactEmail
   : '邀請你加入的朋友（Alpha 期間由營運者直接處理）';
 
 const PRIVACY = `<h1>隱私權政策</h1>
-<p>最後更新：2026-12-25。Pal-Bridge（原名「聚會協調站」）目前是 Alpha 測試版。</p>
+<p>最後更新：2026-12-27。Pal-Bridge（原名「聚會協調站」）目前是 Alpha 測試版。</p>
 <h2>我們收集什麼</h2>
 <ul>
 <li><b>暱稱</b>：你授權時填的稱呼。你的好友看得到。我們不需要你的真名、Email 或電話。</li>
-${googleOn ? '<li><b>Google 帳號代號</b>：你用 Google 登入時，我們只拿一組代號，用來認出是同一個人。不拿你的姓名、Email 或 Google 裡的任何資料。</li>\n' : ''}<li><b>好友和圈子</b>：誰透過邀請連結（每條只能用一次，7 天後失效）和你成為好友，以及你自己替好友分的組（圈子）。<b>不收通訊軟體的聯絡人</b>：如果你讓 AI 助理盤點常互動的朋友，那份名單只留在你的助理那邊。</li>
+${LOGINS.map((l) => l.id === 'google'
+    ? '<li><b>Google 帳號代號</b>：你用 Google 登入時，我們只拿一組代號，用來認出是同一個人。不拿你的姓名、Email 或 Google 裡的任何資料。</li>\n'
+    : '<li><b>Facebook 帳號代號</b>：你用 Facebook 登入時，我們只讀取並保存一組代號，用來認出是同一個人。Facebook 會問你要不要提供公開個人檔案，但我們不讀取你的姓名和大頭貼，也不要求 Email。</li>\n').join('')}<li><b>好友和圈子</b>：誰透過邀請連結（每條只能用一次，7 天後失效）和你成為好友，以及你自己替好友分的組（圈子）。<b>不收通訊軟體的聯絡人</b>：如果你讓 AI 助理盤點常互動的朋友，那份名單只留在你的助理那邊。</li>
 <li><b>時間</b>：你每週固定可以約的時段（週模板），以及你的 AI 助理讀行事曆後告訴我們「哪些時段有事」。<b>不收行事曆內容</b>：事件標題、地點、參與者都不會離開你的助理，系統也沒有欄位可以存。你哪些時段有空，任何其他人都看不到。</li>
 <li><b>據點</b>：你提供的 2～3 個區域或捷運站，用來挑見面地點。不需要詳細地址。</li>
 <li><b>邀約和願望</b>：你想做的事的短標題、類別、標籤、地點和人數範圍，以及你對好友的邀約或願望按過的 +1。</li>
@@ -151,8 +178,8 @@ ${googleOn ? '<li><b>Google 帳號代號</b>：你用 Google 登入時，我們�
 <li><b>你用哪一家 AI 助理和邀請碼</b>（選填）：你的助理產生邀請連結時可以附上，會顯示在你發出的邀請頁上。</li>
 <li><b>你接上的 AI 助理</b>：每個助理的應用程式名稱、接上的時間、最後一次來拿消息的時間，以及哪一個是主要的。只有你自己看得到，你可以中斷其中一個。</li>
 <li><b>喚醒網址</b>（選填）：你的助理可以登記一個網址和它的 token，有新消息時我們會呼叫它，內容不含任何訊息或姓名。token 需要原樣送出，所以存在加密的資料庫裡，不是雜湊值。</li>
-<li><b>API key 和登入 token</b>：只存雜湊值，我們看不到原文。</li>
-<li><b>Cookie</b>：只在授權頁使用，${googleOn ? '用來記住你剛用 Google 登入，10 分鐘後失效' : '用來認出同一個瀏覽器，保存一年'}。不用來追蹤你。</li>
+<li><b>API key、登入 token 和通行碼</b>：只存雜湊值，我們看不到原文。</li>
+<li><b>Cookie</b>：只在授權頁使用，${loginNames ? `用來記住你剛用 ${loginNames} 登入，10 分鐘後失效；只填暱稱的人，` : ''}用來認出同一個瀏覽器，保存一年。不用來追蹤你。</li>
 </ul>
 <h2>誰看得到什麼</h2>
 <ul>
@@ -169,13 +196,13 @@ ${googleOn ? '<li><b>Google 帳號代號</b>：你用 Google 登入時，我們�
 <p>你可以隨時要求查看、更正或刪除你的資料，也可以隨時中斷你接上的 AI 助理：從另一個接上的助理要求中斷，或在那個 App 裡移除 connector。聯絡：${contact}。</p>`;
 
 const TERMS = `<h1>服務條款</h1>
-<p>最後更新：2026-12-25。</p>
+<p>最後更新：2026-12-27。</p>
 <ul>
 <li>Pal-Bridge（原名「聚會協調站」）是 Alpha 測試版，免費提供，可能隨時變更、中斷或結束，不保證提案一定成功。</li>
-<li>你透過自己的 AI 助理（例如 Meta Muse）使用本服務。助理代表你做的回覆，視為你的回覆。</li>
+<li>你透過自己的 AI 助理使用本服務。助理代表你做的回覆，視為你的回覆。</li>
 <li>要和誰成為好友、收對方傳來的什麼內容，由你自己決定並負責。</li>
 <li>見面的安排、交通和費用由參加者自己負責。本服務只轉送訊息、協調時間，不是活動主辦方。</li>
 <li>請不要上傳他人的個人資料，或用本服務騷擾別人。違反的話，我們可以停用你的帳號。</li>
-<li>連接碼可以接上你的帳號，請不要給別人。看到不是你接上的 Agent，請馬上要助理中斷它。</li>
+<li>通行碼和連接碼都可以接上你的帳號，請不要給別人。看到不是你接上的 Agent，請馬上要助理中斷它。</li>
 <li>資料怎麼處理，請看<a href="${esc(config.publicUrl)}/privacy">隱私權政策</a>。問題請聯絡：${contact}。</li>
 </ul>`;

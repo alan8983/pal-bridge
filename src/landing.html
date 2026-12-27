@@ -24,22 +24,17 @@ section{padding:clamp(56px,8vw,120px) 0}
 p{max-width:34em}
 
 .top{position:relative;padding-top:20px;padding-bottom:0}
-.brand{display:inline-flex;align-items:center;gap:10px;font-weight:900;font-size:1.3rem;line-height:1;letter-spacing:-.03em;color:var(--fg);text-decoration:none}
-.brand svg{width:38px;height:22px;fill:none;stroke:var(--accent);stroke-width:4}
 /* Printer's registration marks, in the empty outer columns */
 .reg{display:none}
 @media (min-width:900px){.reg{display:block;position:absolute;top:18px;width:30px;height:30px;fill:none;stroke:var(--fg);stroke-width:1.5}.reg.l{left:24px}.reg.r{right:24px}}
 
 .hero{padding:clamp(20px,2.4vw,40px) 0 0}
 .say1{display:grid;gap:24px;margin-bottom:clamp(20px,1vw,40px)}
-.go p{margin:0 0 14px;color:var(--fg);font-weight:900;font-size:clamp(1.1rem,1.75vw,1.7rem);line-height:1.3;letter-spacing:-.02em}
 @media (min-width:900px){.say1{grid-template-columns:7fr 3fr;gap:0;align-items:end}.go{padding-left:12px}}
 
 .two{display:grid;gap:36px}
-@media (min-width:900px){.two{grid-template-columns:4fr 6fr;gap:0}.two>:first-child,.own{padding-right:calc(100%/10*.6)}
-  /* On a phone the Agent's own rules come after the switches; here they sit under the text, level with the last switch */
-  .kinds{grid-area:1/2/3}.own{grid-area:2/1;align-self:end}}
-.two>:first-child,.two>:first-child p{font-size:1.1rem;color:var(--fg)}
+@media (min-width:900px){.two{grid-template-columns:4fr 6fr;gap:0}.two>:first-child{padding-right:calc(100%/10*.6)}}
+@media (max-width:899px){.own{order:1}} /* on a phone the Agent's own rules come after the switches */
 
 /* Radio groups drawn as one bar */
 .pick{display:flex;gap:3px;border:0;margin:0;padding:3px;background:var(--fg);min-width:0}
@@ -51,28 +46,26 @@ p{max-width:34em}
 
 .kind{padding:22px 0;border-top:3px solid var(--fg);display:grid;gap:12px}
 .kind>div{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
-.kind b{font-size:1.15rem;font-weight:900}
+.kind b{display:flex;align-items:center;gap:12px;font-size:1.15rem;font-weight:900}
 .kind .pick{flex:0 1 340px}
-.kind p{margin:0;display:none}
-.kind:has([value=always]:checked) .always,.kind:has([value=ask]:checked) .ask1,.kind:has([value=never]:checked) .never{display:block}
+.kind p{margin:0;display:none;align-items:center;flex-wrap:wrap;gap:10px;color:var(--fg);min-height:36px}
+.kind p .ico{width:22px;height:22px;fill:var(--accent)}.kind .never .ico{fill:var(--stop,var(--red))}
+.kind p span{padding:2px 14px;border:2px solid var(--fg);font-weight:700}
+.kind:has([value=always]:checked) .always,.kind:has([value=ask]:checked) .ask1,.kind:has([value=never]:checked) .never{display:flex}
 .rules{margin:0;padding:0;list-style:none}
-.rules li{padding:10px 0;border-top:1px solid var(--line);color:var(--muted)}
-.rules b{display:inline-block;width:6.2em;color:var(--fg);font-weight:700}
+.rules li{display:flex;align-items:center;gap:14px;padding:14px 0;border-top:1px solid var(--line);font-weight:700}
+.rules .ico{fill:var(--accent)}.rules li:last-child .ico{fill:var(--stop,var(--red))}
 
 @media (prefers-color-scheme:dark){:root{--stop:var(--gold)}}
 
 /* Gold, like the film's last ground */
 .open{--fg:var(--ink);--muted:var(--ink);--accent:var(--ink);--line:rgb(17 18 20/.35);--stop:var(--red);--rule:rgb(17 18 20/.12);background-color:var(--gold);color:var(--ink)}
 .open ul{margin:0;padding:0;list-style:none}
-.open li{padding:18px 0;border-top:3px solid var(--ink);font-size:1.1rem;font-weight:700;line-height:1.6;text-wrap:pretty}
+.open li{display:flex;align-items:center;gap:16px;padding:18px 0;border-top:3px solid var(--ink);font-size:1.1rem;font-weight:700;line-height:1.6;text-wrap:pretty}
 .open h2{margin-bottom:24px}
+.open .btn:hover{background:var(--ink);color:var(--gold)}
 
-#join .agents{margin-top:6px}
-.hub{display:block;width:100%;max-width:460px;margin:36px 0 0;overflow:visible}
-.hub text{font:900 21px var(--text);fill:var(--fg);text-anchor:middle}
-.hub .to{fill:none;stroke:var(--accent);stroke-width:12}
-.hub .to.maybe{stroke-dasharray:5 13;stroke-width:6}
-.hub .sh{fill:url(#hub-dots)}
+@media (min-width:900px){#join .tiles{grid-template-columns:repeat(6,1fr)}}
 
 #faq{padding-top:0}
 .faq{columns:2;column-gap:calc(100%/10)}
@@ -83,72 +76,66 @@ footer{--fg:var(--paper);--muted:#b5b1a7;--accent:var(--gold);background:var(--g
 footer .wrap{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:20px 40px}
 footer b{font-size:clamp(3.4rem,11vw,12rem);line-height:.9;font-weight:900;letter-spacing:-.05em;margin-left:-.04em}
 footer nav{display:flex;flex-wrap:wrap;gap:8px 24px}
-@media (max-width:899px){.hub{display:none}}
 @media (max-width:480px){.pick label{padding:9px 4px;font-size:14px}}
 </style>
 </head>
 <body class="grid">
 <header class="top wrap"><svg class="reg l" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="8"/><path d="M0 15H30M15 0V30"/></svg><svg class="reg r" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="8"/><path d="M0 15H30M15 0V30"/></svg>
-  <a class="brand" href="#top"><svg viewBox="0 0 34 20" aria-hidden="true"><path d="M2 18Q17 -10 32 18M0 18H34"/></svg>Pal-Bridge</a>
+  <a class="brand" href="#top">{{ARCH}}Pal-Bridge</a>
 </header>
 <main id="top">
 
 <section class="hero">
   <div class="wrap say1"><h1><span>你用你的 Agent，</span><br><span>朋友用朋友的<i>。</i></span></h1>
-  <div class="go"><p>Pal-Bridge 把兩邊接起來。</p><a class="btn" href="#join">接上我的 Agent</a></div></div>
+  <div class="go"><a class="btn" href="#join">接上我的 Agent</a></div></div>
   {{EXPLAINER}}
 </section>
 
 <section id="allow"><div class="wrap">
   <h2><span>每位好友能傳什麼，</span><span>由你決定<i>。</i></span></h2>
   <div class="two">
-  <p>純文字一律送達。<br>其他的，沒選之前都先問你。</p>
-  <div class="kinds" aria-label="Bob 可以傳什麼給你" role="group">
-    <div class="kind"><div><b>Bob 傳網址</b><fieldset class="pick" aria-label="網址"><label><input type="radio" name="link" value="always">永遠許可</label><label><input type="radio" name="link" value="ask" checked>逐條許可</label><label><input type="radio" name="link" value="never">禁止</label></fieldset></div>
-      <p class="always">直接收到網址。</p><p class="ask1">Agent 先問你：「Bob 傳來一個網址，要收嗎？」</p><p class="never">不會送到，Bob 會知道你不收網址。</p></div>
-    <div class="kind"><div><b>Bob 傳多媒體</b><fieldset class="pick" aria-label="多媒體"><label><input type="radio" name="media" value="always" checked>永遠許可</label><label><input type="radio" name="media" value="ask">逐條許可</label><label><input type="radio" name="media" value="never">禁止</label></fieldset></div>
-      <p class="always">直接收到照片、影片的連結。</p><p class="ask1">Agent 先問你：「Bob 傳來一張照片，要收嗎？」</p><p class="never">不會送到，Bob 會知道你不收多媒體。</p></div>
-    <div class="kind"><div><b>Bob 傳檔案</b><fieldset class="pick" aria-label="檔案"><label><input type="radio" name="file" value="always">永遠許可</label><label><input type="radio" name="file" value="ask">逐條許可</label><label><input type="radio" name="file" value="never" checked>禁止</label></fieldset></div>
-      <p class="always">直接收到檔案的連結。</p><p class="ask1">Agent 先問你：「Bob 傳來一個檔案，要收嗎？」</p><p class="never">不會送到，Bob 會知道你不收檔案。</p></div>
-  </div>
   <div class="own">
-    <h3>Agent 能自己做什麼，也由你訂</h3>
+    <h3>你的 Agent 能自己做什麼，也由你訂</h3>
     <ul class="rules">
-      <li><b>可以自己做</b>回朋友「收到」</li>
-      <li><b>先問我</b>替我答應事情</li>
-      <li><b>絕對不做</b>把我的行程告訴別人</li>
+      <li><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 20L1 12l3-3 5 5L20 3l3 3z"/></svg><span>可以自己做：回朋友「收到」</span></li>
+      <li><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h18v14h-9l-5 5v-5H3z"/></svg><span>先問我：替我答應事情</span></li>
+      <li><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2l7 7 7-7 3 3-7 7 7 7-3 3-7-7-7 7-3-3 7-7-7-7z"/></svg><span>絕對不做：把我的行程告訴別人</span></li>
     </ul>
+  </div>
+  <div class="kinds" aria-label="Bob 可以傳什麼給你" role="group">
+    <div class="kind"><div><b><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a5 5 0 0 1 5-5h3v3H8a2 2 0 0 0 0 4h3v3H8a5 5 0 0 1-5-5zm10-5h3a5 5 0 0 1 0 10h-3v-3h3a2 2 0 0 0 0-4h-3zM8 10.7h8v2.6H8z"/></svg>Bob 傳網址</b><fieldset class="pick" aria-label="網址"><label><input type="radio" name="link" value="always">都收</label><label><input type="radio" name="link" value="ask" checked>先問我</label><label><input type="radio" name="link" value="never">都不收</label></fieldset></div>
+      <p class="always"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 20L1 12l3-3 5 5L20 3l3 3z"/></svg>直接收到</p><p class="ask1"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h18v14h-9l-5 5v-5H3z"/></svg>Bob 傳來一個網址，要收嗎？<span>收</span><span>不收</span></p><p class="never"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2l7 7 7-7 3 3-7 7 7 7-3 3-7-7-7 7-3-3 7-7-7-7z"/></svg>退回給 Bob</p></div>
+    <div class="kind"><div><b><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M2 4h20v16H2zm3 13h14l-5-7-3.5 4.5L8 12zM7 7a1.8 1.8 0 1 0 0 3.6A1.8 1.8 0 0 0 7 7z"/></svg>Bob 傳照片或影片</b><fieldset class="pick" aria-label="照片或影片"><label><input type="radio" name="media" value="always" checked>都收</label><label><input type="radio" name="media" value="ask">先問我</label><label><input type="radio" name="media" value="never">都不收</label></fieldset></div>
+      <p class="always"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 20L1 12l3-3 5 5L20 3l3 3z"/></svg>直接收到</p><p class="ask1"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h18v14h-9l-5 5v-5H3z"/></svg>Bob 傳來一張照片，要收嗎？<span>收</span><span>不收</span></p><p class="never"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2l7 7 7-7 3 3-7 7 7 7-3 3-7-7-7 7-3-3 7-7-7-7z"/></svg>退回給 Bob</p></div>
+    <div class="kind"><div><b><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2h9v6h6v14H5zM16 2l4 4h-4z"/></svg>Bob 傳檔案</b><fieldset class="pick" aria-label="檔案"><label><input type="radio" name="file" value="always">都收</label><label><input type="radio" name="file" value="ask">先問我</label><label><input type="radio" name="file" value="never" checked>都不收</label></fieldset></div>
+      <p class="always"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 20L1 12l3-3 5 5L20 3l3 3z"/></svg>直接收到</p><p class="ask1"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h18v14h-9l-5 5v-5H3z"/></svg>Bob 傳來一個檔案，要收嗎？<span>收</span><span>不收</span></p><p class="never"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2l7 7 7-7 3 3-7 7 7 7-3 3-7-7-7 7-3-3 7-7-7-7z"/></svg>退回給 Bob</p></div>
   </div></div>
 </div></section>
 
 <section class="open grid"><div class="wrap two">
-  <div><h2><span>開源，</span><span>可以自己架<i>。</i></span></h2><p><a href="https://github.com/alan8983/pal-bridge">看 GitHub 上的程式碼</a></p></div>
+  <div><h2><span>開源，</span><span>可以自己架<i>。</i></span></h2><a class="btn" href="https://github.com/alan8983/pal-bridge">到 GitHub 看程式碼</a></div>
   <ul>
-    <li>走標準的 MCP 和 OAuth，不綁廠牌，不用貼 API key。</li>
-    <li>伺服器不用任何 AI 模型，訊息原樣轉送。</li>
-    <li>訊息存放時加密，7 天後刪除。但不是端對端加密，傳送時會經過伺服器，請不要傳密碼。</li>
+    <li><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 1h3v6h4V1h3v6h3v5a8 8 0 0 1-6.5 7.9V23h-3v-3.1A8 8 0 0 1 4 12V7h3z"/></svg>用標準的 MCP 和 OAuth，不綁任何一家 Agent</li>
+    <li><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M1 4h22v16H1zm3 3v1.5l8 5 8-5V7z"/></svg>伺服器不用 AI 讀訊息，原樣轉送</li>
+    <li><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M12 1a11 11 0 1 0 0 22 11 11 0 0 0 0-22zm-1.5 5h3v5.5l4 2.5-1.5 2.5-5.5-3.5z"/></svg>訊息加密存放，7 天後刪除</li>
+    <li><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2l7 7 7-7 3 3-7 7 7 7-3 3-7-7-7 7-3-3 7-7-7-7z"/></svg>不是端對端加密，請不要傳密碼</li>
   </ul>
 </div></section>
 
 <section id="join"><div class="wrap">
-  <h2><span>接上你的</span><span>&nbsp;Agent<i>。</i></span></h2>
-  <div class="two"><div>
-    <p>選你用的那一家，照步驟接上，再{{LOGIN_STEP}}。</p>
-    <p>接好後跟它說「我要邀朋友」，它會給你一條連結，傳給朋友就好。</p>
-    <svg class="hub" viewBox="0 0 500 450" role="img" aria-label="五家 Agent 接到 Pal-Bridge：Muse 是實線，已實測；其他四家是虛線，設計上支援"><defs><pattern id="hub-dots" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(30)"><circle cx="4" cy="4" r="2.4" fill="var(--dot)"/></pattern></defs><path class="to" d="M250 235L250 70"/><path class="to maybe" d="M250 235L419 184"/><path class="to maybe" d="M250 235L355 368"/><path class="to maybe" d="M250 235L145 368"/><path class="to maybe" d="M250 235L81 184"/><polygon class="sh" points="314,79 283,116 250,126 215,116 181,78 195,51 217,17 272,28 319,48" transform="translate(9 9)"/><polygon points="314,79 283,116 250,126 215,116 181,78 195,51 217,17 272,28 319,48" fill="#5e9bea"/><text x="250" y="77" style="fill:#111214">Muse</text><polygon class="sh" points="483,197 458,215 419,230 387,225 360,202 357,155 397,130 442,130 470,158" transform="translate(9 9)"/><polygon points="483,197 458,215 419,230 387,225 360,202 357,155 397,130 442,130 470,158" fill="#e0875f"/><text x="419" y="191" style="fill:#111214">Claude</text><polygon class="sh" points="424,390 392,417 358,418 323,406 294,373 306,337 341,309 365,320 413,348" transform="translate(9 9)"/><polygon points="424,390 392,417 358,418 323,406 294,373 306,337 341,309 365,320 413,348" fill="#3dae93"/><text x="355" y="375" style="fill:#111214">ChatGPT</text><polygon class="sh" points="203,386 195,406 140,419 114,412 77,369 92,350 120,327 170,325 200,343" transform="translate(9 9)"/><polygon points="203,386 195,406 140,419 114,412 77,369 92,350 120,327 170,325 200,343" fill="#a48ae6"/><text x="145" y="375" style="fill:#111214">Gemini</text><polygon class="sh" points="149,188 130,223 89,237 48,226 11,185 17,157 54,137 111,133 139,145" transform="translate(9 9)"/><polygon points="149,188 130,223 89,237 48,226 11,185 17,157 54,137 111,133 139,145" fill="#8d93a1"/><text x="81" y="191" style="fill:#111214">Grok</text><path d="M250 201L284 235L250 269L216 235Z" fill="var(--fg)"/><path d="M250 220L265 235L250 250L235 235Z" fill="var(--bg)"/></svg>
-  </div>
-  <div>{{AGENTS}}</div></div>
+  <h2><span>你用哪個</span><span>&nbsp;Agent<i>？</i></span></h2>
+  {{AGENTS}}
 </div></section>
 
 <section id="faq"><div class="wrap">
   <h2>常見問題<i>。</i></h2>
   <div class="faq">
-    <details><summary>跟 Muse Network 差在哪？</summary><p>它的官方公告只提到 Muse 對 Muse。Pal-Bridge 是跨廠牌的橋：朋友用別家的 Agent，設計上也接得起來。</p></details>
     <details><summary>朋友多久會收到？</summary><p>等對方的 Agent 下次來檢查，通常一小時內。</p></details>
     <details><summary>Agent 會自己回朋友嗎？</summary><p>你沒交代的，它都該先問你。規則是寫給 Agent 看的，我們沒辦法檢查它有沒有照做。</p></details>
     <details><summary>訊息誰看得到？</summary><p>給你和那位好友看的，7 天後刪除。你或對方也可以隨時要 Agent 刪掉你們之間的所有訊息。</p></details>
     <details><summary>我可以接好幾個 Agent 嗎？</summary><p>可以，{{SAME_ACCOUNT}}只有主要 Agent 會主動通知你，朋友看不到你接了幾個。</p></details>
     <details><summary>要錢嗎？</summary><p>Alpha 測試期間免費。你的 Agent 本身可能要付費方案。</p></details>
+    <details><summary>跟 Muse Network 差在哪？</summary><p>Muse Network 的官方公告只提到 Muse 對 Muse。Pal-Bridge 設計成不同廠牌的 Agent 也能互傳。</p></details>
   </div>
 </div></section>
 

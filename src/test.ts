@@ -30,6 +30,15 @@ const BASE = `http://localhost:${PORT}`;
 const server = await startServer(PORT, {});
 const seen: string[] = []; // every tool output, for the privacy sweep
 
+/** Where the authorize page sends the browser: at once, or by way of the page that shows a new 通行碼 (made a redirect again here). */
+async function granted(r: Promise<Response>): Promise<Response & { pass?: string }> {
+  const res = await r, html = await res.clone().text(), pass = html.match(/class="say">([A-Z2-9-]{19})</)?.[1];
+  if (!pass) return res;
+  const headers = new Headers(res.headers);
+  headers.set('location', html.match(/class="btn" href="([^"]+)"/)![1].replace(/&#(\d+);/g, (_, n) => String.fromCharCode(n)));
+  return Object.assign(new Response(null, { status: 302, headers }), { pass });
+}
+
 /** A new account the way an Agent gets one: OAuth with a nickname on the authorize page (no cookie = new account). With { link_code }: one more Agent on an existing account. */
 async function login(who: string | { link_code: string }) {
   const redirect_uri = 'https://client.example/cb';
@@ -39,12 +48,12 @@ async function login(who: string | { link_code: string }) {
   const params = { client_id, redirect_uri, response_type: 'code', state: 's', code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256' };
   const form = await fetch(`${BASE}/oauth/authorize?${new URLSearchParams(params)}`);
   assert.equal(form.headers.get('referrer-policy'), 'same-origin', 'with no-referrer, browsers post the form with Origin: null and get a 403');
-  const granted = await fetch(`${BASE}/oauth/authorize`, { method: 'POST', redirect: 'manual', headers: { origin: BASE }, body: new URLSearchParams({ ...params, ...(typeof who === 'string' ? { name: who } : who) }) });
+  const res = await granted(fetch(`${BASE}/oauth/authorize`, { method: 'POST', redirect: 'manual', headers: { origin: BASE }, body: new URLSearchParams({ ...params, ...(typeof who === 'string' ? { name: who } : who) }) }));
   if (typeof who !== 'string') {
-    assert.equal(granted.headers.get('set-cookie'), null, 'a link code leaves no cookie: disconnecting that Agent must keep it out');
-    if (granted.status === 200) return (await granted.text()).match(/連接碼不對/)![0];
+    assert.equal(res.headers.get('set-cookie'), null, 'a link code leaves no cookie: disconnecting that Agent must keep it out');
+    if (res.status === 200) return (await res.text()).match(/這組碼不對/)![0];
   }
-  const code = new URL(granted.headers.get('location')!).searchParams.get('code')!;
+  const code = new URL(res.headers.get('location')!).searchParams.get('code')!;
   const tok = await (await fetch(`${BASE}/oauth/token`, {
     method: 'POST', body: new URLSearchParams({ grant_type: 'authorization_code', code, client_id, redirect_uri, code_verifier: verifier }) })).json();
   return tok.access_token as string;
@@ -67,9 +76,15 @@ async function mcp(key: string) {
   };
 }
 
-/** Google login on a server of its own, against a fake Google whose code is the account number it answers with. */
-async function googleLogin() {
+/** Google and Facebook login on a server of its own, against a fake of both whose code is the account number it answers with. */
+async function socialLogin() {
   const fake = createHttp(async (req, res) => {
+    const u = new URL(req.url!, 'http://x'), q = Object.fromEntries(u.searchParams);
+    if (u.pathname === '/oauth/access_token') { res.statusCode = q.client_secret === 'ms' && q.redirect_uri.endsWith('/oauth/meta/callback') ? 200 : 400; res.end(JSON.stringify({ access_token: q.code })); return; }
+    if (u.pathname === '/debug_token') {
+      res.end(JSON.stringify({ data: { app_id: q.input_token === 'other-app' ? '999' : '111', is_valid: q.access_token === '111|ms' && q.input_token !== 'expired', user_id: q.input_token } }));
+      return;
+    }
     let raw = ''; for await (const c of req) raw += c;
     const code = new URLSearchParams(raw).get('code')!;
     const claims = { iss: 'https://accounts.google.com', aud: code === 'other-app' ? 'someone-else' : 'gid', sub: code, exp: Date.now() / 1000 + 60 };
@@ -78,28 +93,31 @@ async function googleLogin() {
   await new Promise<void>((ok) => fake.listen(0, ok));
   const port = await freePort(), base = `http://localhost:${port}`;
   const env = { DB_PATH: join(mkdtempSync(join(tmpdir(), 'hc-')), 'g.db') };
-  const google = { ...env, GOOGLE_CLIENT_ID: 'gid', GOOGLE_CLIENT_SECRET: 's', GOOGLE_TOKEN_URL: `http://localhost:${(fake.address() as { port: number }).port}/token` };
+  const fakeUrl = `http://localhost:${(fake.address() as { port: number }).port}`;
+  const google = { ...env, GOOGLE_CLIENT_ID: 'gid', GOOGLE_CLIENT_SECRET: 's', GOOGLE_TOKEN_URL: `${fakeUrl}/token` };
+  const both = { ...google, META_APP_ID: '111', META_APP_SECRET: 'ms', META_GRAPH_URL: fakeUrl };
   let child = await startServer(port, env);
   const redirect_uri = 'https://client.example/cb', verifier = 'v'.repeat(43);
   let params: Record<string, string>;
   const post = (path: string, body: Record<string, string>, cookie = '') =>
-    fetch(base + path, { method: 'POST', redirect: 'manual', headers: { origin: base, cookie }, body: new URLSearchParams({ ...params, ...body }) });
+    granted(fetch(base + path, { method: 'POST', redirect: 'manual', headers: { origin: base, cookie }, body: new URLSearchParams({ ...params, ...body }) }));
   const cookieOf = (r: Response) => r.headers.get('set-cookie')!.split(';')[0];
   const tokenOf = async (r: Response) => {
     assert.equal(r.status, 302);
     const code = new URL(r.headers.get('location')!).searchParams.get('code')!;
     return (await (await fetch(`${base}/oauth/token`, { method: 'POST', body: new URLSearchParams({ grant_type: 'authorization_code', code, client_id: params.client_id, code_verifier: verifier }) })).json()).access_token as string;
   };
-  /** Through Google as `sub`, up to where Google sends the browser back. `also`: cookies the browser already had. */
-  const viaGoogle = async (sub: string, also = '') => {
-    const start = await post('/oauth/google', {});
+  /** Through Google or Facebook as `sub`, up to where they send the browser back. `also`: cookies the browser already had. */
+  const via = async (provider: 'google' | 'meta', sub: string, also = '') => {
+    const start = await post(`/oauth/${provider}`, {});
     const to = new URL(start.headers.get('location')!);
-    assert.equal(to.host, 'accounts.google.com');
-    assert.equal(to.searchParams.get('scope'), 'openid', 'no name, no email');
+    assert.equal(to.host, provider === 'google' ? 'accounts.google.com' : 'www.facebook.com');
+    assert.equal(to.searchParams.get('scope'), provider === 'google' ? 'openid' : 'public_profile', 'no email, and no more than each needs');
     const jar = [cookieOf(start), also].filter(Boolean).join('; ');
-    const back = `${base}/oauth/google/callback?${new URLSearchParams({ state: to.searchParams.get('state')!, code: sub })}`;
+    const back = `${base}/oauth/${provider}/callback?${new URLSearchParams({ state: to.searchParams.get('state')!, code: sub })}`;
     return { jar, back, res: await fetch(back, { redirect: 'manual', headers: { cookie: jar } }) };
   };
+  const viaGoogle = (sub: string, also = '') => via('google', sub, also), viaMeta = (sub: string, also = '') => via('meta', sub, also);
   const as = async (token: string) => {
     const c = new Client({ name: 'g', version: '0' });
     await c.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers: { authorization: `Bearer ${token}` } } }));
@@ -117,16 +135,40 @@ async function googleLogin() {
     child = await startServer(port, google);
 
     const ask = await (await fetch(`${base}/oauth/authorize?${new URLSearchParams(params)}`, { headers: { cookie: oldCookie } })).text();
-    assert.ok(ask.includes('Google') && !ask.includes('name="name"') && !ask.includes('Old'), 'Google first');
-    for (const body of [{ name: 'Eve' }, { reuse: '1' }] as Record<string, string>[]) assert.equal((await post('/oauth/authorize', body, oldCookie)).status, 200, 'no account and no reuse without Google');
+    assert.ok(ask.indexOf('用 Google 帳號') < ask.indexOf('繼續用「Old」'), 'Google first, then the account this browser used');
+    for (const body of [{ name: 'Eve' }, { reuse: '1' }] as Record<string, string>[]) assert.equal((await post('/oauth/authorize', body, oldCookie)).status, 200, 'no account and no reuse without Google, unless the user chose that');
     assert.equal((await fetch(`${base}/oauth/google`, { method: 'POST', headers: { origin: 'https://evil.example' }, body: new URLSearchParams(params) })).status, 403);
     assert.equal((await viaGoogle('other-app')).res.status, 400, 'an id_token for another app is refused');
 
+    // No Google account: a nickname alone, which the same browser gets back to.
+    assert.match(await (await fetch(`${base}/oauth/authorize?${new URLSearchParams(params)}`)).text(), /用 Google 帳號[\s\S]*name="name"/);
+    assert.match(await (await post('/oauth/authorize', { name: 'evil.com', nologin: '1' })).text(), /暱稱要 1～20 個字/);
+    const nick = await post('/oauth/authorize', { name: 'Nia', nologin: '1' }), nickCookie = cookieOf(nick), nickToken = await tokenOf(nick);
+    const nickAgain = await post('/oauth/authorize', { reuse: '1', nologin: '1' }, nickCookie);
+    await tokenOf(nickAgain);
+    assert.equal((await agents(nickToken)).length, 2, 'the same browser, the same account');
+    assert.equal(nickAgain.pass, undefined, 'the 通行碼 is shown once');
+    // Any other browser: the 通行碼, as often as needed, however it is typed. It leaves no cookie.
+    const byPass = await post('/oauth/authorize', { link_code: nick.pass!.toLowerCase().replaceAll('-', ' ') });
+    assert.equal(byPass.headers.get('set-cookie'), null);
+    const passToken = await tokenOf(byPass);
+    assert.equal((await agents(nickToken)).length, 3, 'the 通行碼 opens the same account');
+    // Cutting an Agent off keeps the 通行碼 the account was made with.
+    await (await as(nickToken))('disconnect_agent', { agent_id: createHash('sha256').update(passToken).digest('hex').slice(0, 16) });
+    await tokenOf(await post('/oauth/authorize', { link_code: nick.pass! }));
+    assert.equal((await agents(nickToken)).length, 3);
+    // Going without Google after all leaves an unfinished login out of the new account.
+    const half0 = await viaGoogle('g-9');
+    await tokenOf(await post('/oauth/authorize', { name: 'Noa', nologin: '1' }, half0.jar));
+    assert.equal((await viaGoogle('g-9')).res.status, 200, 'g-9 still has no account');
+
     // New here: nickname once, then the same Google login in any browser is the same account.
     const first = await viaGoogle('g-1');
-    assert.match(await first.res.text(), /第一次使用/);
+    assert.match(await first.res.text(), /開新帳號/);
     assert.equal((await fetch(first.back, { redirect: 'manual' })).status, 400, 'another browser cannot finish this login');
-    const one = await tokenOf(await post('/oauth/authorize', { name: 'Gina' }, first.jar));
+    const gina = await post('/oauth/authorize', { name: 'Gina' }, first.jar);
+    assert.equal(gina.pass, undefined, 'Google is the way back in, so no 通行碼');
+    await tokenOf(gina);
     assert.equal((await post('/oauth/authorize', { name: 'Gina' }, first.jar)).status, 200, 'a login is used once');
     const two = await tokenOf((await viaGoogle('g-1')).res);
     assert.equal((await agents(two)).length, 2, 'another browser, same account');
@@ -142,16 +184,43 @@ async function googleLogin() {
     // g-1 already has an account: a link code cannot move it.
     assert.equal((await viaGoogle('g-1')).res.status, 302);
     const byCookie = await viaGoogle('g-4', keptCookie);
-    assert.match(await byCookie.res.text(), /用「Kept」連接過/);
+    assert.match(await byCookie.res.text(), /繼續用「Kept」/);
     await tokenOf(await post('/oauth/authorize', { reuse: '1' }, byCookie.jar));
     await tokenOf((await viaGoogle('g-4')).res);
     assert.equal((await agents(keptToken)).length, 3, 'the browser cookie lets an old account add its Google login');
     const offered = await viaGoogle('g-3', oldCookie);
     assert.ok(!(await offered.res.text()).includes('Old'), 'an account with a Google login is not offered to another one');
-    assert.equal((await post('/oauth/authorize', { reuse: '1' }, offered.jar)).status, 200);
+    for (const nologin of ['', '1']) assert.equal((await post('/oauth/authorize', { reuse: '1', nologin }, offered.jar)).status, 200, 'its cookie alone no longer opens it');
     const oldTools = await as(old);
     await oldTools('disconnect_agent', { agent_id: createHash('sha256').update(linked).digest('hex').slice(0, 16) });
     assert.equal((await viaGoogle('g-2')).res.status, 200, 'a login added later goes when an Agent is cut off');
+
+    // Facebook next to Google. Off until its keys are set.
+    assert.equal((await post('/oauth/meta', {})).status, 404);
+    child.kill(); await new Promise((ok) => child.once('exit', ok));
+    child = await startServer(port, both);
+    const choice = await (await fetch(`${base}/oauth/authorize?${new URLSearchParams(params)}`)).text();
+    assert.ok(choice.includes('用 Google 帳號') && choice.includes('用 Facebook 帳號'));
+    assert.ok((await (await fetch(`${base}/privacy`)).text()).includes('Facebook 帳號代號'));
+    for (const bad of ['other-app', 'expired']) assert.equal((await viaMeta(bad)).res.status, 400, `a Facebook token is refused: ${bad}`);
+    const f1 = await viaMeta('g-1'); // the same number at Google is somebody else
+    assert.match(await f1.res.text(), /開新帳號/);
+    const meta = await tokenOf(await post('/oauth/authorize', { name: 'Mia' }, f1.jar));
+    await tokenOf((await viaMeta('g-1')).res);
+    assert.equal((await agents(meta)).length, 2, 'the same Facebook login is the same account');
+    const google1 = await tokenOf((await viaGoogle('g-1')).res);
+    assert.ok(!(await agents(google1)).some((a) => a.agent_id === createHash('sha256').update(meta).digest('hex').slice(0, 16)), 'and not the Google one');
+    // A login started at one provider cannot be finished at the other's callback.
+    const half = await post('/oauth/meta', {}), state = new URL(half.headers.get('location')!).searchParams.get('state')!;
+    assert.equal((await fetch(`${base}/oauth/google/callback?${new URLSearchParams({ state, code: 'g-1' })}`, { redirect: 'manual', headers: { cookie: cookieOf(half) } })).status, 400);
+    // One account, both logins, with a link code; the one added later goes when an Agent is cut off, the first one stays.
+    const more = await (await as(google1))('connect_another_agent');
+    const viaCode = await tokenOf(await post('/oauth/authorize', { link_code: more.link_code }, (await viaMeta('f-2')).jar));
+    const again = await tokenOf((await viaMeta('f-2')).res);
+    assert.ok((await agents(google1)).some((a) => a.agent_id === createHash('sha256').update(again).digest('hex').slice(0, 16)), 'Facebook opens the Google account it was added to');
+    await (await as(google1))('disconnect_agent', { agent_id: createHash('sha256').update(viaCode).digest('hex').slice(0, 16) });
+    assert.equal((await viaMeta('f-2')).res.status, 200);
+    assert.equal((await viaGoogle('g-1')).res.status, 302);
   } finally { child.kill(); fake.close(); }
 }
 
@@ -177,8 +246,9 @@ try {
   const work = (await callA('create_circle', { name: '同事' })).data;
 
   const joinPage = await (await fetch(link1)).text();
-  assert.match(joinPage, /<details name="agent" open><summary>Claude [^\n]*邀請碼：<b>AB-12<\/b>/, 'the invite page opens on the inviter\'s Agent and shows their invite code');
+  assert.match(joinPage, /value="claude" aria-label="Claude" checked>[\s\S]*邀請碼：<b>AB-12<\/b>/, 'the invite page opens on the inviter\'s Agent and shows their invite code');
   assert.match(await (await fetch(`${BASE}/join/${invite}`)).text(), /AB-12/, 'agent and code are remembered for later links');
+  assert.doesNotMatch(await (await fetch(`${BASE}/`)).text(), /name="agent"[^>]* checked/, 'no Agent is assumed');
   assert.doesNotMatch(joinPage, /大學同學/, 'the invite page shows no circle name');
   assert.doesNotMatch(joinPage, /hc_/, 'opening the link (e.g. a chat link preview) issues nothing');
   assert.ok(joinPage.includes(`join_circle 加入這個邀請：${link1}`), 'invite page: a sentence to paste');
@@ -367,10 +437,10 @@ try {
   assert.match(consent, /同意並連接/);
   assert.equal((await fetch(`${asMeta.authorization_endpoint}?${new URLSearchParams({ ...authParams, redirect_uri: 'https://evil.example/cb' })}`, { redirect: 'manual' })).status, 400, 'unregistered redirect_uri is never followed');
   const origin = new URL(asMeta.authorization_endpoint).origin; // a real consent POST is a same-origin browser form, which sends Origin
-  const granted = await fetch(asMeta.authorization_endpoint, {
+  const granted1 = await granted(fetch(asMeta.authorization_endpoint, {
     method: 'POST', redirect: 'manual', headers: { origin }, body: new URLSearchParams({ ...authParams, name: 'Dana' }),
-  });
-  const cb = new URL(granted.headers.get('location')!);
+  }));
+  const cb = new URL(granted1.headers.get('location')!);
   assert.equal(cb.origin + cb.pathname, 'https://client.example/cb');
   assert.equal(cb.searchParams.get('state'), 's1');
   const tokenReq = (v: string) => fetch(asMeta.token_endpoint, {
@@ -379,7 +449,7 @@ try {
   assert.equal((await tokenReq('wrong-verifier')).status, 400, 'PKCE enforced');
   assert.equal((await tokenReq(verifier)).status, 400, 'a code is single use, even after a failed try');
   // Fresh code, right verifier.
-  const granted2 = await fetch(asMeta.authorization_endpoint, { method: 'POST', redirect: 'manual', headers: { origin }, body: new URLSearchParams({ ...authParams, name: 'Dana' }) });
+  const granted2 = await granted(fetch(asMeta.authorization_endpoint, { method: 'POST', redirect: 'manual', headers: { origin }, body: new URLSearchParams({ ...authParams, name: 'Dana' }) }));
   const code2 = new URL(granted2.headers.get('location')!).searchParams.get('code')!;
   const tok = await (await fetch(asMeta.token_endpoint, {
     method: 'POST', body: new URLSearchParams({ grant_type: 'authorization_code', code: code2, client_id: reg.client_id, code_verifier: verifier }),
@@ -398,7 +468,7 @@ try {
   assert.match(setCookie, /Path=[/]oauth; .*HttpOnly; SameSite=Lax/);
   const cookie = setCookie.split(';')[0];
   const again = await (await fetch(`${asMeta.authorization_endpoint}?${new URLSearchParams(authParams)}`, { headers: { cookie } })).text();
-  assert.match(again, /之前在這個瀏覽器用「Dana」/);
+  assert.match(again, /繼續用「Dana」/);
   const granted3 = await fetch(asMeta.authorization_endpoint, {
     method: 'POST', redirect: 'manual', headers: { cookie, origin }, body: new URLSearchParams({ ...authParams, reuse: '1' }),
   });
@@ -447,9 +517,9 @@ try {
   assert.equal((await callP('get_updates')).data.about_this_agent, undefined, 'said once');
   const { link_code } = (await callP('connect_another_agent')).data;
   assert.match(link_code, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
-  assert.equal(await login({ link_code: 'AAAA-AAAA' }), '連接碼不對');
+  assert.equal(await login({ link_code: 'AAAA-AAAA' }), '這組碼不對');
   const laptop = await login({ link_code: link_code.toLowerCase().replace('-', ' ') }), callL = await mcp(laptop);
-  assert.equal(await login({ link_code }), '連接碼不對', 'a link code works once');
+  assert.equal(await login({ link_code }), '這組碼不對', 'a link code works once');
   const second = (await callL('get_updates')).data;
   assert.equal(second.primary_agent, false);
   assert.match(second.about_this_agent, /Ask the user once/);
@@ -483,10 +553,10 @@ try {
   assert.ok(back.primary_agent && /now the user's primary Agent/.test(back.about_this_agent));
 
   // The authorize page asks first whether the user is new, and the invite page says it too.
-  assert.match(consent, /<summary>第一次使用<[\s\S]*<summary>已經接過別的 Agent</);
-  assert.match(joinPage, /已經接過 Pal-Bridge[\s\S]*連接碼/);
+  assert.match(consent, /開新帳號[\s\S]*回到我的帳號/);
+  assert.match(joinPage, /已經接過 Pal-Bridge[\s\S]*通行碼/);
 
-  await googleLogin();
+  await socialLogin();
 
   // At most 60 calls a minute per account (121 calls: at least 61 land in one minute).
   const rita = await login('Rita');

@@ -1,5 +1,6 @@
 import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
+import type { Provider } from './config.ts';
 import { cols, db } from './db.ts';
 import { openerOf, pubOf, tokenHash as hash, type Opener, type Recipient } from './seal.ts';
 
@@ -52,8 +53,9 @@ function rekeyInTx(userId: string): string {
   db.prepare('DELETE FROM link_codes WHERE user_id = ?').run(userId);
   db.prepare('DELETE FROM invites WHERE owner_id = ?').run(userId);
   if (cols('oauth_codes').length) db.prepare('DELETE FROM oauth_codes WHERE user_id = ?').run(userId);
-  dropLateGoogle(userId);
-  db.prepare('UPDATE users SET primary_hash = NULL, browser_hash = NULL, rules = NULL, wake_url = NULL, wake_token = NULL, wake_headers = NULL, wake_secret = NULL WHERE id = ?').run(userId);
+  dropLateLogins(userId);
+  // A 通行碼 can leak like a key can, so it goes too, also the one the account was made with.
+  db.prepare('UPDATE users SET pass_sub = NULL, primary_hash = NULL, browser_hash = NULL, rules = NULL, wake_url = NULL, wake_token = NULL, wake_headers = NULL, wake_secret = NULL WHERE id = ?').run(userId);
   return issueToken(userId, 'API key');
 }
 
@@ -113,20 +115,22 @@ export function disconnectAgent(user: User, id: string): string | null {
   // Also drop the remembered-browser cookie: a device that once consented in a browser could otherwise one-click a new
   // token right back after this Agent is disconnected.
   db.prepare('UPDATE users SET browser_hash = NULL WHERE id = ?').run(user.id);
-  dropLateGoogle(user.id);
+  dropLateLogins(user.id);
   return null;
 }
 
 export const LINK_CODE_MINUTES = 10;
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTVWXYZ23456789'; // no look-alikes
+/** n characters in groups of four. */
+const randomCode = (n: number) => Array.from({ length: n }, () => CODE_CHARS[randomInt(CODE_CHARS.length)]).join('').replace(/.{4}(?=.)/g, '$&-');
 const codeHash = (s: string) => hash(s.toUpperCase().replace(/[^A-Z0-9]/g, ''));
 
 /** A code that connects one more Agent to this account: works once. A new one replaces the last. */
 export function newLinkCode(userId: string, now: number): string {
-  const code = Array.from({ length: 8 }, () => CODE_CHARS[randomInt(CODE_CHARS.length)]).join('');
+  const code = randomCode(8);
   db.prepare('DELETE FROM link_codes WHERE user_id = ? OR expires_at <= ?').run(userId, now);
   db.prepare('INSERT INTO link_codes (code_hash, user_id, expires_at) VALUES (?, ?, ?)').run(codeHash(code), userId, now + LINK_CODE_MINUTES * 60e3);
-  return `${code.slice(0, 4)}-${code.slice(4)}`;
+  return code;
 }
 /** Uses up a link code. */
 export const redeemLinkCode = (code: string, now: number) =>
@@ -156,21 +160,37 @@ export function shortText(s: string): string | null {
   return t;
 }
 
-export const userOfGoogle = (sub: string) => db.prepare('SELECT id FROM users WHERE google_sub = ?').get(sub) as { id: string } | undefined;
-/** Adds a Google login to an account made without one. Never replaces a login, and one login never opens two accounts. */
-export const addGoogle = (userId: string, sub: string) =>
-  db.prepare('UPDATE users SET google_sub = ?, google_late = 1 WHERE id = ? AND google_sub IS NULL AND NOT EXISTS (SELECT 1 FROM users WHERE google_sub = ?)').run(sub, userId, sub);
+/** A login at Google or Meta: sub is their opaque account number. 'pass': our own, sub is the hash of the 通行碼. Column names below come from this type only, never from input. */
+export type Login = { provider: Provider | 'pass'; sub: string };
+export const userOfLogin = (l: Login) => db.prepare(`SELECT id FROM users WHERE ${l.provider}_sub = ?`).get(l.sub) as { id: string } | undefined;
+/** Adds a login to an account that already exists. Never replaces one of the same provider, and one login never opens two accounts. */
+export const addLogin = (userId: string, l: Login) => {
+  const c = `${l.provider}_sub`;
+  db.prepare(`UPDATE users SET ${c} = ?, ${l.provider}_late = 1 WHERE id = ? AND ${c} IS NULL AND NOT EXISTS (SELECT 1 FROM users WHERE ${c} = ?)`).run(l.sub, userId, l.sub);
+};
 /**
- * Whoever held a link code or the browser cookie could have added their own Google login, so it goes whenever an Agent is
+ * Whoever held a link code or the browser cookie could have added their own login (or been given a 通行碼), so it goes whenever an Agent is
  * cut off: otherwise they would log straight back in. A login the account was created with is the owner's and stays.
  */
-const dropLateGoogle = (userId: string) => db.prepare('UPDATE users SET google_sub = NULL, google_late = 0 WHERE id = ? AND google_late = 1').run(userId);
+function dropLateLogins(userId: string) {
+  for (const p of ['google', 'meta', 'pass'] satisfies Login['provider'][]) db.prepare(`UPDATE users SET ${p}_sub = NULL, ${p}_late = 0 WHERE id = ? AND ${p}_late = 1`).run(userId);
+}
 
-export function createUser(displayName: string, googleSub: string | null = null, email: string | null = null): { id: string; display_name: string } {
+/** 通行碼: for people without a Google account. Opens the account from anywhere, for good; shown once, only its hash is kept. 30^16 is about 78 bits. */
+export const passLogin = (code: string): Login => ({ provider: 'pass', sub: codeHash(code) });
+export const newPass = () => randomCode(16);
+/** A 通行碼 for an account that has no way back in yet, else undefined. */
+export function passIfNone(userId: string): string | undefined {
+  if (db.prepare('SELECT 1 FROM users WHERE id = ? AND COALESCE(google_sub, meta_sub, pass_sub) IS NOT NULL').get(userId)) return;
+  const code = newPass();
+  addLogin(userId, passLogin(code));
+  return code;
+}
+
+export function createUser(displayName: string, login: Login | null = null): { id: string; display_name: string } {
   if (shortText(displayName) === null) throw new Error('nickname: 1-20 chars, one line, no links');
   const user = { id: randomUUID(), display_name: displayName.trim() };
-  db.prepare('INSERT INTO users (id, display_name, google_sub, email) VALUES (?, ?, ?, ?)')
-    .run(user.id, user.display_name, googleSub, email);
+  db.prepare(`INSERT INTO users (id, display_name, ${login?.provider ?? 'google'}_sub) VALUES (?, ?, ?)`).run(user.id, user.display_name, login?.sub ?? null);
   return user;
 }
 

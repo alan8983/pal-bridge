@@ -34,7 +34,7 @@
 | 使用限制（要揭露） | 要有一位好友（邀請連結或自己邀請）才用得到；朋友要有支援自訂 MCP＋OAuth 的 Personal Agent（不限 Muse）；Agent 依排程來拿消息，訊息和邀約可能要一小時以上才送到 |
 | MCP 端點 | `https://pal-bridge.app/mcp`（Streamable HTTP，stateless，JSON 回應） |
 | 協定版本 | 2025-06-18、2025-11-25 都支援（SDK 1.32） |
-| 驗證（目前） | OAuth（MCP 標準），使用者用 Google 登入，只存帳號代號；審核測試帳號用 `npm run add-user` 發的 key，只收 `Authorization: Bearer`，伺服器只存 SHA-256 |
+| 驗證（目前） | OAuth（MCP 標準），使用者用 Google 登入（只存帳號代號）或只填暱稱（給一組通行碼，只存雜湊值）；審核測試帳號用 `npm run add-user` 發的 key，只收 `Authorization: Bearer`，伺服器只存 SHA-256 |
 | 網站 | `https://pal-bridge.app/` |
 | 隱私權政策 | `https://pal-bridge.app/privacy` |
 | 服務條款 | `https://pal-bridge.app/terms` |

@@ -13,10 +13,13 @@ export const config = {
   publicUrl: (process.env.PUBLIC_URL ?? 'http://localhost:3000').replace(/\/$/, ''),
   // Shown on /privacy and /terms. Kept out of the repo; set it in the VM env file.
   contactEmail: process.env.CONTACT_EMAIL ?? '',
-  // Google login (oauth.ts). Off while either is empty: the authorize page then asks for a nickname only.
+  // Google and Facebook (Meta) login (oauth.ts). Each is off while its id or secret is empty; with both off the authorize page asks for a nickname only, with one on a nickname alone still works.
   googleClientId: process.env.GOOGLE_CLIENT_ID ?? '',
   googleClientSecret: process.env.GOOGLE_CLIENT_SECRET ?? '',
   googleTokenUrl: process.env.GOOGLE_TOKEN_URL ?? 'https://oauth2.googleapis.com/token', // tests point this at a fake
+  metaAppId: process.env.META_APP_ID ?? '',
+  metaAppSecret: process.env.META_APP_SECRET ?? '',
+  metaGraphUrl: process.env.META_GRAPH_URL ?? 'https://graph.facebook.com/v27.0', // tests point this at a fake
 
   leadMinHours: num('LEAD_MIN_HOURS', 24),
   leadMaxDays: num('LEAD_MAX_DAYS', 14),
@@ -34,6 +37,13 @@ export const config = {
   tickSeconds: num('TICK_SECONDS', 60),
   updatesLookbackHours: num('UPDATES_LOOKBACK_HOURS', 48),
 };
+
+export type Provider = 'google' | 'meta';
+/** The logins that are switched on, with the name users know them by. */
+export const LOGINS = ([
+  ['google', 'Google', config.googleClientId && config.googleClientSecret],
+  ['meta', 'Facebook', config.metaAppId && config.metaAppSecret],
+] as const).filter(([, , on]) => on).map(([id, name]) => ({ id: id as Provider, name }));
 
 // Activity categories (SCOPE 登記). Used for default circles.
 export const CATEGORIES = ['吃飯', '咖啡甜點', '喝一杯', '電影', 'KTV', '運動', '戶外', '展覽演出', '桌遊密室', '其他'] as const;

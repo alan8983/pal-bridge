@@ -6,7 +6,7 @@
 
 ## 開跑前（一次性）
 
-點邀請連結 → 把那一句話貼給自己的 Agent → 在授權頁用 Google 登入，第一次再填暱稱 → `join_circle`。帳號只能經 OAuth 建立；`npm run add-user` 是營運者替審核測試帳號發 key 用的。
+點邀請連結 → 把那一句話貼給自己的 Agent → 在授權頁用 Google 登入，第一次再填暱稱（不用 Google 就只填暱稱，收好頁面給的通行碼）→ `join_circle`。帳號只能經 OAuth 建立；`npm run add-user` 是營運者替審核測試帳號發 key 用的。
 
 1. 在 VM 填聯絡信箱（會顯示在隱私權政策和服務條款頁，送審也需要）：
    ```sh
@@ -16,7 +16,7 @@
    ```
 2. Alan 自己先走一次：接上 Muse → 傳一則訊息。Agent 不該問到每週時段、行事曆或圈子；問了就記下來。
 3. 請 Agent 替那位朋友產一條邀請連結（一條只能用一次，7 天內有效），自己傳給對方。用連結加入的人會變成你的好友。
-4. 先跟朋友講兩件事：設定文字只出現一次，貼完就好；要接第二個自己的 Agent 時，用同一個 Google 帳號登入。換一個 Google 帳號會變成兩個帳號。
+4. 先跟朋友講兩件事：設定文字只出現一次，貼完就好；要接第二個自己的 Agent 時，用同一個 Google 帳號登入。換一個 Google 帳號會變成兩個帳號。只填暱稱的人，用開帳號時拿到的通行碼。
 
 ## 第一輪（Phase 1）：兩個人、兩家 Agent
 
@@ -75,16 +75,16 @@ export PATH=~/opt/node-v22.22.1-linux-arm64/bin:$PATH
 | 線上 smoke test | `npm run check -- https://pal-bridge.app <key>` |
 | 手動建使用者（例如送審用的測試帳號） | `npm run add-user -- "名字"`，印出一次性的 key |
 | 產生連接碼，讓某人的 Agent 接回原本的帳號 | `npm run link-code -- "暱稱"`，印出 10 分鐘有效的連接碼 |
-| 有人 key 弄丟或外流 | `npm run rekey -- "暱稱"`，印出新 key，舊的立刻失效。把新 key 私訊給本人，請他在 Muse 的 connector 設定換掉 |
+| 有人 key 弄丟或外流 | `npm run rekey -- "暱稱"`，印出新 key，舊的和通行碼立刻失效。把新 key 私訊給本人，請他在 Muse 的 connector 設定換掉 |
 | 部署新版（在筆電 repo 根目錄） | commit 後 `sh deploy/deploy.sh` |
 
 ## 換網址或重新接上
 
-**用原本那個 Google 帳號登入就會回到同一個帳號。** 還沒綁過 Google 的舊帳號用連接碼，不要重填暱稱，那樣會變成另一個新帳號，好友都不在裡面：
+**用原本那個 Google 帳號登入就會回到同一個帳號。** 沒綁 Google 的帳號填通行碼。通行碼弄丟了，或是以前沒拿過，就用連接碼。不要重填暱稱，那樣會變成另一個新帳號，好友都不在裡面：
 
 1. 拿連接碼：原本的 Agent 還連得上，就跟它說「我要接另一個 Agent」；連不上，由營運者跑 `npm run link-code -- "暱稱"`。
 2. 在 Agent 裡新增 connector，網址填 `https://pal-bridge.app/mcp`。
-3. 授權頁點「已經接過別的 Agent」，填連接碼（同一個瀏覽器認得你時，那一項叫「我已經用別的 Agent 連過」）。
+3. 授權頁點「回到我的帳號，填通行碼」，填連接碼。帳號還沒有通行碼的話，接著會拿到一組。
 4. 跟新接上的 Agent 說「以後由你負責通知」，它才會接手通知和行事曆。
 5. 確認它說得出你的好友，再移除舊的 connector。
 
@@ -98,7 +98,20 @@ export PATH=~/opt/node-v22.22.1-linux-arm64/bin:$PATH
 2. Clients → Create client → Web application，Authorized redirect URI 填 `https://pal-bridge.app/oauth/google/callback`。
 3. 把 Client ID 和 Client secret 填進 VM 的 `~/pal-bridge-data/env`（`GOOGLE_CLIENT_ID=`、`GOOGLE_CLIENT_SECRET=`），再 `systemctl --user restart pal-bridge`。
 4. **用手機上的 Muse 接一次**。Google 不接受 App 內嵌的瀏覽器（會顯示 `disallowed_useragent`），如果 Muse 是這種，就把兩個值清空再重啟，回到填暱稱。**2026-12-25 在手機上實測過，可以登入。**
-5. 登入前就有的帳號：第一次用 Google 登入時選「已經接過別的 Agent」，填連接碼，就會綁上。之後中斷任何一個 Agent 會解除這種補綁，再綁一次就好。
+5. 登入前就有的帳號：第一次用 Google 登入時選「回到我的帳號，填通行碼」，填通行碼或連接碼，就會綁上。之後中斷任何一個 Agent 會解除這種補綁，再綁一次就好。
+
+## 開啟 Facebook 登入
+
+程式已經在裡面，填了金鑰才會開，可以和 Google 登入同時開。只用 `public_profile`，只存帳號代號。還沒用真的 Facebook 實測過。
+
+**先擱著**（2026-12-27）：Alan 沒有公司或組織可以做商家驗證，沒有 Google 帳號的朋友改成只填暱稱。後台現況：App 已建立（編號 `1703065374641471`，開發模式），下面第 1、2 步已填好，但「發佈」頁要先完成商家驗證才能發佈，`public_profile` 的要求也列了商家驗證。基本資料頁另外缺應用程式圖示（1024×1024）和類別。
+
+1. Meta 開發者後台 → 這個 App → Facebook 登入 → 設定，「有效的 OAuth 重新導向 URI」填 `https://pal-bridge.app/oauth/meta/callback`。
+2. 應用程式設定 → 基本資料：隱私政策網址和用戶資料刪除說明網址都填 `https://pal-bridge.app/privacy`，服務條款填 `https://pal-bridge.app/terms`。
+3. 把應用程式編號和應用程式密鑰填進 VM 的 `~/pal-bridge-data/env`（`META_APP_ID=`、`META_APP_SECRET=`），再 `systemctl --user restart pal-bridge`。App 還在開發模式時，只有在 App 裡有角色的人登得進去，其他人按 Facebook 會失敗，所以**先測完、切成 Live，再給朋友用**。
+4. **用手機上的 Muse 接一次**，確認 Facebook 登入頁在 Muse 開的瀏覽器裡能用。
+5. 已經用 Google 登入的人想改用 Facebook：先跟原本的 Agent 拿連接碼，按 Facebook 登入後選「回到我的帳號，填通行碼」填上。直接填暱稱會變成另一個新帳號。
+6. 上線那天更新 `src/web.ts` 裡隱私權政策的日期。
 
 ## 看流程進度（SQL）
 
