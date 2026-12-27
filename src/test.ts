@@ -273,6 +273,8 @@ try {
   const updatesA = (await callA('get_updates')).data.updates.map((x: any) => x.message);
   assert.ok(updatesA.includes('Bella 透過你的連結加入了，已放進「大學同學」。'));
   assert.equal((await fetch(`${BASE}/join/nope`)).status, 404);
+  const gh = await fetch(`${BASE}/github`, { method: 'HEAD', redirect: 'manual' });
+  assert.deepEqual([gh.status, gh.headers.get('location')], [302, 'https://github.com/alan8983/pal-bridge']);
   for (const p of ['privacy', 'terms']) assert.match(await (await fetch(`${BASE}/${p}`)).text(), /最後更新/);
   assert.equal((await fetch(`${BASE}/mcp`, { method: 'POST', headers: { authorization: 'Bearer hc_wrong' } })).status, 401);
 

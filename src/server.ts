@@ -57,6 +57,8 @@ http
     const started = performance.now();
     try {
       if (url.pathname === '/healthz') return send(res, 200, '{"ok":true}');
+      // Short link to share. 302, not 301: the repo may move, and browsers remember a 301 for good.
+      if (url.pathname === '/github') return void res.writeHead(302, { location: 'https://github.com/alan8983/pal-bridge' }).end();
       if (url.pathname !== '/mcp') return (await handleOAuth(req, res, url)) || (await handleWeb(req, res, url)) || send(res, 404);
 
       // Stateless JSON transport: only POST carries a request. A GET would open a server→client SSE stream the SDK keeps
