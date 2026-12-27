@@ -1,6 +1,6 @@
 # Pal-Bridge Alpha 操作手冊
 
-對象：Alan（營運者）。正式站 `https://tac-vm.duckdns.org/pal-bridge/`，跑在 Oracle VM（`ssh oci`）上。
+對象：Alan（營運者）。正式站 `https://pal-bridge.app/`，跑在 Oracle VM（`ssh oci`）上。
 
 專案在 2026-12-23 改名為 Pal-Bridge，網址、VM 資料夾、服務、備份排程和 GitHub repo 都換了新名。舊網址 `/hangout` 還通，指到同一個服務，已經接上的 Agent 不用做任何事；要換到新網址時照下面「換網址或重新接上」。
 
@@ -72,7 +72,7 @@ export PATH=~/opt/node-v22.22.1-linux-arm64/bin:$PATH
 | 服務狀態 | `systemctl --user status pal-bridge` |
 | 看 log（tick 錯誤、500） | `journalctl --user -u pal-bridge -n 100 --no-pager` |
 | **隱私檢查** | `npm run -s privacy-check` → 要看到 `PRIVACY OK` |
-| 線上 smoke test | `npm run check -- https://tac-vm.duckdns.org/pal-bridge <key>` |
+| 線上 smoke test | `npm run check -- https://pal-bridge.app <key>` |
 | 手動建使用者（例如送審用的測試帳號） | `npm run add-user -- "名字"`，印出一次性的 key |
 | 產生連接碼，讓某人的 Agent 接回原本的帳號 | `npm run link-code -- "暱稱"`，印出 10 分鐘有效的連接碼 |
 | 有人 key 弄丟或外流 | `npm run rekey -- "暱稱"`，印出新 key，舊的立刻失效。把新 key 私訊給本人，請他在 Muse 的 connector 設定換掉 |
@@ -83,7 +83,7 @@ export PATH=~/opt/node-v22.22.1-linux-arm64/bin:$PATH
 **用原本那個 Google 帳號登入就會回到同一個帳號。** 還沒綁過 Google 的舊帳號用連接碼，不要重填暱稱，那樣會變成另一個新帳號，好友都不在裡面：
 
 1. 拿連接碼：原本的 Agent 還連得上，就跟它說「我要接另一個 Agent」；連不上，由營運者跑 `npm run link-code -- "暱稱"`。
-2. 在 Agent 裡新增 connector，網址填 `https://tac-vm.duckdns.org/pal-bridge/mcp`。
+2. 在 Agent 裡新增 connector，網址填 `https://pal-bridge.app/mcp`。
 3. 授權頁點「已經接過別的 Agent」，填連接碼（同一個瀏覽器認得你時，那一項叫「我已經用別的 Agent 連過」）。
 4. 跟新接上的 Agent 說「以後由你負責通知」，它才會接手通知和行事曆。
 5. 確認它說得出你的好友，再移除舊的 connector。
@@ -95,7 +95,7 @@ export PATH=~/opt/node-v22.22.1-linux-arm64/bin:$PATH
 程式已經在裡面，填了金鑰才會開。開了以後，用同一個 Google 帳號登入就會回到同一個帳號，不用連接碼。
 
 1. 到 Google Cloud Console → Google Auth Platform，建一個專案，填應用程式名稱和聯絡信箱，對象選 External，**發布狀態改成 In production**（留在 Testing 會有使用者限制）。不用加任何 scope。
-2. Clients → Create client → Web application，Authorized redirect URI 填 `https://tac-vm.duckdns.org/pal-bridge/oauth/google/callback`。
+2. Clients → Create client → Web application，Authorized redirect URI 填 `https://pal-bridge.app/oauth/google/callback`。
 3. 把 Client ID 和 Client secret 填進 VM 的 `~/pal-bridge-data/env`（`GOOGLE_CLIENT_ID=`、`GOOGLE_CLIENT_SECRET=`），再 `systemctl --user restart pal-bridge`。
 4. **用手機上的 Muse 接一次**。Google 不接受 App 內嵌的瀏覽器（會顯示 `disallowed_useragent`），如果 Muse 是這種，就把兩個值清空再重啟，回到填暱稱。**2026-12-25 在手機上實測過，可以登入。**
 5. 登入前就有的帳號：第一次用 Google 登入時選「已經接過別的 Agent」，填連接碼，就會綁上。之後中斷任何一個 Agent 會解除這種補綁，再綁一次就好。
