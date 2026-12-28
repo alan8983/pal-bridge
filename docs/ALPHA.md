@@ -168,6 +168,8 @@ ssh oci "sed -n 's/^DB_KEY=//p' ~/pal-bridge-data/env" | clip
 
 還原：`systemctl --user stop pal-bridge` → 把備份檔傳成 `~/pal-bridge-data/hc.db`，刪掉舊的 `hc.db-wal`、`hc.db-shm` → `systemctl --user start pal-bridge`。
 
+備份之後才中斷的 Agent 和刪掉的訊息會跟著回來，所以還原後請每位使用者跟自己的 Agent 說「列出我接上的 Agent」（`list_my_agents`），中斷不認得的。先在複本上試：用 `DB_PATH` 指到複本跑 `npm run -s privacy-check`（只讀資料，不啟動伺服器；過去的忙碌時段會被列為問題，伺服器啟動後會自己刪）。
+
 ## 出事時
 
 | 狀況 | 處理 |
