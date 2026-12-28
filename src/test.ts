@@ -626,8 +626,14 @@ try {
   assert.equal(swapped.primary_agent, true);
   assert.ok(swapped.updates.length && swapped.updates.every((x: any) => x.already_shown), 'what the Agent before told is not announced again');
   const stopped = (await callP('get_updates')).data;
-  assert.deepEqual(stopped.updates, [], 'its old scheduled task finds nothing to announce');
-  assert.match(stopped.about_this_agent, /Delete or pause[\s\S]*Do not ask the user/);
+  assert.match(stopped.about_this_agent, /delete or pause/);
+  assert.deepEqual(stopped.updates.map((x: any) => [x.kind, x.new_primary_agent]), [['primary_changed', 'client.example']], 'the user hears about the change from the Agent they know, and nothing else');
+  assert.ok(!swapped.updates.some((x: any) => x.kind === 'primary_changed'), 'the one that took over does not see it');
+  const lost = [stopped.updates[0].update_id];
+  await callL('mark_told', { update_ids: lost });
+  assert.equal((await callP('get_updates')).data.updates.length, 1, 'so it cannot mark it either; and fetched is not told');
+  assert.equal((await callP('mark_told', { update_ids: lost })).error, null);
+  assert.deepEqual((await callP('get_updates')).data.updates, [], 'told once');
   assert.ok((await callP('report_calendar', { ...clear, nothing_on: true })).error, 'the old primary can no longer overwrite the calendar');
   // Disconnecting: at once, never itself, and the one left becomes primary.
   const agents = (await callL('list_my_agents')).data.agents;

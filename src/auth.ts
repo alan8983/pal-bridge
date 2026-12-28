@@ -12,8 +12,8 @@ export type User = { id: string; display_name: string; opener: Opener; primary: 
 
 db.exec('CREATE TABLE IF NOT EXISTS tokens (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)');
 
-// One row per connected Agent. told: the role it was last told it has (roleNote in tools.ts). since: unused,
-// the shown table (db.ts) replaced it.
+// One row per connected Agent. told: the role it was last told it has (roleNote in tools.ts). since: when
+// another Agent took the primary role from it (roleNews in tools.ts).
 if (!cols('tokens').includes('told')) {
   db.exec(`ALTER TABLE tokens ADD COLUMN name TEXT; ALTER TABLE tokens ADD COLUMN last_polled_at TEXT;
     ALTER TABLE tokens ADD COLUMN since TEXT; ALTER TABLE tokens ADD COLUMN told TEXT; UPDATE tokens SET told = 'primary'`);
@@ -93,7 +93,9 @@ const dropWake = (userId: string) => db.prepare('UPDATE users SET wake_url = NUL
 
 /** Makes the calling Agent the primary one. */
 export function takeOver(user: User) {
-  if (primaryHash(user.id) === user.opener.hash) return;
+  const before = primaryHash(user.id);
+  if (before === user.opener.hash) return;
+  db.prepare('UPDATE tokens SET since = ? WHERE token_hash = ?').run(new Date().toISOString(), before); // it tells the user (roleNews in tools.ts)
   makePrimary(user.id, user.opener.hash);
   dropWake(user.id);
 }
