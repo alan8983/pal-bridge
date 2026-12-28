@@ -68,7 +68,7 @@ async function seed(vendor: string) {
     await must(bella.key, 'join_circle', { invite: invite_url });
     const [friend] = (await must(me.key, 'get_my_circles')).friends;
     await must(me.key, 'set_friend_permissions', { person_id: friend.person_id, link: 'ask', media: 'ask', file: 'ask' });
-    await must(me.key, 'get_updates'); // the news about Bella joining is old
+    await must(me.key, 'mark_told', { update_ids: (await must(me.key, 'get_updates')).updates.map((x: any) => x.update_id) }); // the news about Bella joining is old
     const [back] = (await must(bella.key, 'get_my_circles')).friends;
     return { me, bella, send: (text: string, extra: object = {}) => must(bella.key, 'send_message', { person_id: back.person_id, text, ...extra }) };
   };

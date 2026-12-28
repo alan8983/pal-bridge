@@ -592,7 +592,13 @@ try {
   assert.equal((await callL('get_updates')).data.about_this_agent, undefined, 'the user is asked once');
   assert.deepEqual((await callL('get_my_circles')).data.next_steps, [], 'setup is left to the primary Agent');
   assert.ok((await callP('get_updates')).data.updates.some((x: any) => x.kind === 'agent_added' && !x.already_shown), 'the user hears about a new Agent, in case it was not them');
-  assert.ok((await callP('get_updates')).data.updates.every((x: any) => x.already_shown), 'and only once: a fresh conversation does not announce it again');
+  // Fetching is not telling: an update stays unmarked until the primary Agent says it told the user.
+  const [news] = (await callP('get_updates')).data.updates;
+  assert.ok(!news.already_shown, 'fetched but never told: comes back');
+  assert.ok((await callL('mark_told', { update_ids: [news.update_id] })).error, 'another Agent cannot mark it');
+  assert.equal((await callP('mark_told', { update_ids: ['nope'] })).data.still_to_tell[0].update_id, news.update_id, 'what the reply leaves out is handed back');
+  assert.equal((await callP('mark_told', { update_ids: [news.update_id, 'nope'] })).data.still_to_tell, undefined);
+  assert.ok((await callP('get_updates')).data.updates.every((x: any) => x.already_shown), 'told once: a fresh conversation does not announce it again');
   // Only the primary Agent reports the calendar, and an empty one has to be meant.
   const clear = { checked_through: today, busy: [] };
   assert.match((await callL('report_calendar', { ...clear, nothing_on: true })).error!, /only the primary Agent/);
@@ -605,7 +611,7 @@ try {
   assert.match((await callL('set_primary_agent', { can_read_calendar: true })).data.next_steps[0], /scheduled tasks/);
   const swapped = (await callL('get_updates')).data;
   assert.equal(swapped.primary_agent, true);
-  assert.ok(swapped.updates.length && swapped.updates.every((x: any) => x.already_shown), 'what the Agent before fetched is not announced again');
+  assert.ok(swapped.updates.length && swapped.updates.every((x: any) => x.already_shown), 'what the Agent before told is not announced again');
   const stopped = (await callP('get_updates')).data;
   assert.match(stopped.about_this_agent, /Delete or pause[\s\S]*Do not ask the user/);
   assert.ok((await callP('report_calendar', { ...clear, nothing_on: true })).error, 'the old primary can no longer overwrite the calendar');

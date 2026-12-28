@@ -183,7 +183,7 @@ CREATE TABLE IF NOT EXISTS events (
   kind TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
--- Updates the user's primary Agent has fetched, so no Agent announces them again. Ids only; pruned once out of the get_updates window.
+-- Updates the user's primary Agent said it told them, so no Agent announces them again. Ids only; pruned once out of the get_updates window.
 CREATE TABLE IF NOT EXISTS shown (
   user_id TEXT NOT NULL REFERENCES users(id),
   update_id TEXT NOT NULL,

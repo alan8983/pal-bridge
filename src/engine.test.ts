@@ -364,14 +364,17 @@ E.setPermissions(u.Bob, u.Alan, { file: 'always', media: 'never' });
 assert.deepEqual([stateOf(both.message_id), stateOf(pic.message_id), E.permissionsFor(u.Bob, u.Alan).chosen], ['ok', 'declined', true]);
 assert.deepEqual((E.messagesWith(u.Bob, u.Alan, K.Bob).find((m) => m.message_id === both.message_id) as any).attachment, file);
 assert.deepEqual(E.permissionsFor(u.Alan, u.Bob).accepts, { link: 'ask', media: 'ask', file: 'ask' }, 'each side chooses for itself');
-// Told once, by id: what was fetched is marked, but a message let in only now is new however old it is.
+// Told once, by id: what the user was told is marked, but a message let in only now is new however old it is.
 const marks = (at: number) => E.updatesFor(u.Bob, at, K.Bob).filter((x) => !x.already_shown).map((x) => x.update_id);
 db.prepare("UPDATE messages SET state = 'held' WHERE id = ?").run(both.message_id);
 E.markShown(u.Bob, marks(tM), tM);
 assert.deepEqual(marks(tM + MIN), [], 'nothing is announced twice');
+const told = kinds('Bob', tM + MIN, 'message');
+assert.ok(told.length && told.every((x) => x.from === 'Alan' && !('text' in x) && !('attachment' in x)), 'and the words are not read again');
 db.prepare("UPDATE messages SET state = 'ok' WHERE id = ?").run(both.message_id);
 assert.deepEqual(marks(tM + MIN), [`msg-${both.message_id}`]);
 assert.ok(E.updatesFor(u.Alan, tM + 2 * MIN, K.Alan).every((x) => !x.already_shown), 'per user');
+db.prepare('DELETE FROM shown WHERE update_id = ?').run('msg-' + sent.message_id); // not told yet, for the checks below
 const shownRows = () => (db.prepare('SELECT COUNT(*) AS n FROM shown').get() as { n: number }).n;
 db.prepare('DELETE FROM messages WHERE id IN (?, ?, ?, ?)').run(waits.message_id, no.message_id, both.message_id, pic.message_id);
 // Links are noticed however they are spelled; ordinary text is not.

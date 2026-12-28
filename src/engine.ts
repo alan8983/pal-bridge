@@ -651,7 +651,8 @@ function message(kind: string, v: Record<string, any>): string {
 type Ev = { id: string; created_at: string; kind: string; proposal_id: string | null; wish_id: string | null; other_id: string | null; circle_id: string | null };
 
 /**
- * Pure read: recent updates with stable ids. already_shown: the primary Agent fetched it before (markShown).
+ * Pure read: recent updates with stable ids. already_shown: the primary Agent said it told the user (markShown).
+ * Fetching is not telling: an Agent busy with something else fetched a message and never mentioned it (Muse, 2026-12-28).
  * By id, not by time: a held message let in later, or an old wish in a circle the user just joined, is still new.
  */
 export function updatesFor(userId: string, now: number, opener?: Opener) {
@@ -705,7 +706,12 @@ export function updatesFor(userId: string, now: number, opener?: Opener) {
         message: `${v.from} 想傳給你一則含${(m.kinds.split(',') as Kind[]).map((k) => KIND_LABELS[k]).join('和')}的訊息，要收嗎？` });
       continue;
     }
-    out.push({ update_id: `msg-${m.id}`, kind: 'message', ...mark(`msg-${m.id}`), person_id: m.from_id, ...v, message: v.text === null
+    // Once told, the words stay out: re-reading them every hour made Agents warn about the same scam message every hour.
+    if (mark(`msg-${m.id}`)) {
+      out.push({ update_id: `msg-${m.id}`, kind: 'message', already_shown: true, person_id: m.from_id, from: v.from, sent_at: v.sent_at, message: `${v.from} 傳過訊息給你。` });
+      continue;
+    }
+    out.push({ update_id: `msg-${m.id}`, kind: 'message', person_id: m.from_id, ...v, message: v.text === null
       ? `${v.from} 傳過一則訊息給你，但那時這個 Agent 還沒接上，打不開。沒看過的話，請對方再傳一次。`
       : `${v.from} 傳了訊息給你。` });
   }
@@ -716,7 +722,7 @@ export function updatesFor(userId: string, now: number, opener?: Opener) {
   return out;
 }
 
-/** What the primary Agent fetched counts as told to the user. */
+/** The primary Agent told the user about these. */
 export function markShown(userId: string, updateIds: string[], now: number) {
   tx(() => {
     for (const id of updateIds) db.prepare('INSERT OR IGNORE INTO shown (user_id, update_id, at) VALUES (?, ?, ?)').run(userId, id, iso(now));
