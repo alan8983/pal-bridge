@@ -55,7 +55,7 @@
 | `join_circle` | Write |  |  | 用朋友給的一次性連結成為好友 |
 | `new_invite_link` | Write |  |  | 產生一次性、7 天有效的邀請連結 |
 | `remove_friend` | Sensitive write | 是 |  | 刪除好友，兩人的訊息一併刪除 |
-| `send_message` | Sensitive write |  | 是 | 傳短文字給一位好友的 Agent，可以附 https 網址。**會送到別人那邊** |
+| `send_message` | Sensitive write |  | 是 | 傳短文字給一位好友的 Agent，可以附 https 網址。**會送到別人那邊**。順便帶回還沒告訴使用者的好友訊息 |
 | `answer_waiting_message` | Write | 是 |  | 決定收不收一則等待中的訊息；不收就不會送到，7 天後刪除 |
 | `get_messages` | Read |  |  | 和一位好友的訊息紀錄（7 天內） |
 | `delete_messages` | Sensitive write | 是 |  | 刪除和一位好友的所有訊息 |

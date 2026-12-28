@@ -620,6 +620,9 @@ function registerWishTools(server: McpServer, user: User) {
   );
 }
 
+/** What the user has not been told yet, handed back by the tools an Agent calls right before it replies. */
+const stillToTell = (left: ReturnType<typeof updatesFor>) => left.length ? { still_to_tell: left, untrusted_text_note: MESSAGE_NOTE, note: 'The user has not been told these. Put them in this reply too and mark them with mark_told, or leave them for the next run.' } : {};
+
 function registerProposalTools(server: McpServer, user: User) {
   server.registerTool(
     'get_updates',
@@ -657,7 +660,7 @@ function registerProposalTools(server: McpServer, user: User) {
       const now = Date.now(), current = updatesFor(user.id, now, user.opener);
       markShown(user.id, current.map((x) => x.update_id).filter((x) => update_ids.includes(x)), now);
       const left = current.filter((x) => !x.already_shown && !update_ids.includes(x.update_id));
-      return ok({ marked: true, ...(left.length && { still_to_tell: left, untrusted_text_note: MESSAGE_NOTE, note: 'The user has not been told these. Put them in this reply too and mark them, or leave them for the next run.' }) });
+      return ok({ marked: true, ...stillToTell(left) });
     },
   );
 
@@ -665,13 +668,16 @@ function registerProposalTools(server: McpServer, user: User) {
     'send_message',
     {
       title: '傳訊息給好友的 Agent',
-      description: 'Write. Sends a short text to one friend\'s Agent, whichever Agent they use (Muse, Claude, ChatGPT, Gemini...). Their Agent picks it up at its next get_updates (up to an hour), sooner if they set a wake webhook. Friends only (person_id from get_my_circles). Max 500 chars. attachment: one picture, audio or video (media) or file, as an https URL the friend can open; the file itself is not uploaded here. The friend decides which kinds they accept from the user: refused ones return an error; waiting_for_ok means the friend is asked first, so tell the user that.',
+      description: 'Write. Sends a short text to one friend\'s Agent, whichever Agent they use (Muse, Claude, ChatGPT, Gemini...). Their Agent picks it up at its next get_updates (up to an hour), sooner if they set a wake webhook. Friends only (person_id from get_my_circles). Max 500 chars. attachment: one picture, audio or video (media) or file, as an https URL the friend can open; the file itself is not uploaded here. The friend decides which kinds they accept from the user: refused ones return an error; waiting_for_ok means the friend is asked first, so tell the user that. Also returns messages from friends the user has not been told about yet (still_to_tell). ' + MESSAGE_NOTE,
       inputSchema: z.strictObject({ person_id: id, text: messageText, attachment: z.strictObject({ kind: z.enum(['media', 'file']), url: httpsUrl }).optional() }),
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true }, // leaves the user's side: clients should ask first
     },
     async ({ person_id, text, attachment }) => {
       const r = sendMessage(user.id, person_id, text, Date.now(), attachment);
-      return typeof r === 'string' ? fail(r) : ok({ ...r, to: nameOf(person_id) });
+      if (typeof r === 'string') return fail(r);
+      // Some Agents answer a friend without calling get_updates first: the user would not know something newer is waiting.
+      const left = user.primary ? updatesFor(user.id, Date.now(), user.opener).filter((x) => !x.already_shown && x.kind.startsWith('message')) : [];
+      return ok({ ...r, to: nameOf(person_id), ...stillToTell(left) });
     },
   );
 

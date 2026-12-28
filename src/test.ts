@@ -599,6 +599,15 @@ try {
   assert.equal((await callP('mark_told', { update_ids: ['nope'] })).data.still_to_tell[0].update_id, news.update_id, 'what the reply leaves out is handed back');
   assert.equal((await callP('mark_told', { update_ids: [news.update_id, 'nope'] })).data.still_to_tell, undefined);
   assert.ok((await callP('get_updates')).data.updates.every((x: any) => x.already_shown), 'told once: a fresh conversation does not announce it again');
+  // Answering a friend while something newer from them waits: the primary Agent gets it back with the answer.
+  assert.equal((await callB('join_circle', { invite: (await callP('new_invite_link')).data.invite_url })).error, null);
+  const bobId = (await callP('get_my_circles')).data.friends[0].person_id, paulaId = (await callB('get_my_circles')).data.friends.find((f: any) => f.name === 'Paula').person_id;
+  assert.equal((await callB('send_message', { person_id: paulaId, text: '你想玩哪一款？' })).error, null);
+  assert.equal((await callL('send_message', { person_id: bobId, text: '七點見' })).data.still_to_tell, undefined, 'not the business of another Agent');
+  const waiting = (await callP('send_message', { person_id: bobId, text: '七點見' })).data.still_to_tell;
+  assert.deepEqual(waiting.map((x: any) => x.text), ['你想玩哪一款？'], 'messages only, not the news of a new friend');
+  await callP('mark_told', { update_ids: (await callP('get_updates')).data.updates.map((x: any) => x.update_id) });
+  assert.equal((await callP('send_message', { person_id: bobId, text: '好' })).data.still_to_tell, undefined, 'nothing left once told');
   // Only the primary Agent reports the calendar, and an empty one has to be meant.
   const clear = { checked_through: today, busy: [] };
   assert.match((await callL('report_calendar', { ...clear, nothing_on: true })).error!, /only the primary Agent/);
