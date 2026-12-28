@@ -17,24 +17,34 @@ main{max-width:none;padding:0}
 @media (min-width:900px){.grid{background-image:repeating-linear-gradient(90deg,transparent 0 calc(100%/12 - 1px),var(--rule) calc(100%/12 - 1px) calc(100%/12)),var(--grain)}}
 .wrap{padding:0 var(--gut)}
 h1 i,h2 i{font-style:normal;color:var(--stop,var(--red))}
-h1{font-size:clamp(2.7rem,7.6vw,9rem);line-height:1.08;letter-spacing:-.045em;margin:0}
-h2{font-size:clamp(2.2rem,5.2vw,6rem);line-height:1.12;letter-spacing:-.04em;margin:0 0 clamp(24px,4vw,56px)}
+h1{font-size:clamp(2.7rem,min(7.6vw,12svh),9rem);line-height:1.08;letter-spacing:-.045em;margin:0}
+h2{font-size:clamp(2.2rem,min(5.2vw,10svh),6rem);line-height:1.12;letter-spacing:-.04em;margin:0 0 clamp(24px,min(4vw,5svh),56px)}
 h3{font-size:1.15rem;font-weight:900;margin:0 0 8px}
-section{padding:clamp(56px,8vw,120px) 0}
+/* Every section fills the screen, and scrolling comes to rest on one. A section that needs more room (phones, open steps) just grows. */
+html{scroll-snap-type:y proximity}
+@media (min-width:900px) and (min-height:700px){html{scroll-snap-type:y mandatory}}
+section,.last{min-height:100vh;min-height:100svh;scroll-snap-align:start}
+section{display:grid;grid-template-columns:minmax(0,1fr);align-content:center;padding:clamp(40px,7svh,96px) 0}
 p{max-width:34em}
 
-.top{position:relative;padding-top:20px;padding-bottom:0}
+.top{position:absolute;inset:0 0 auto;z-index:1;display:flex;align-items:center;justify-content:space-between;padding-top:20px;padding-bottom:0}
+.top nav{display:flex;gap:24px;font-weight:700}.top nav a{color:var(--fg);text-decoration:none;padding:6px 0;border-bottom:3px solid transparent}.top nav a:hover{border-color:var(--accent)}
 /* Printer's registration marks, in the empty outer columns */
 .reg{display:none}
 @media (min-width:900px){.reg{display:block;position:absolute;top:18px;width:30px;height:30px;fill:none;stroke:var(--fg);stroke-width:1.5}.reg.l{left:24px}.reg.r{right:24px}}
 
-.hero{padding:clamp(20px,2.4vw,40px) 0 0}
-.say1{display:grid;gap:24px;margin-bottom:clamp(20px,1vw,40px)}
+.hero{align-content:space-between;gap:20px;padding:clamp(76px,11svh,120px) 0 0}
+.hero .pb-stage{max-height:46svh;overflow:visible;clip-path:inset(-60px 0 0)} /* the arch may reach into the gap above it */@container (min-width:760px){.hero .pb-stage{--h:clamp(150px,min(25cqi,61svh - 220px),540px)}}
+.say1{display:grid;gap:24px;margin:0}
 @media (min-width:900px){.say1{grid-template-columns:7fr 3fr;gap:0;align-items:end}.go{padding-left:12px}}
 
 .two{display:grid;gap:36px}
 @media (min-width:900px){.two{grid-template-columns:4fr 6fr;gap:0}.two>:first-child{padding-right:calc(100%/10*.6)}}
 @media (max-width:899px){.own{order:1}} /* on a phone the Agent's own rules come after the switches */
+
+/* Low, wide windows: the headline on one line, or the bridge has no room */
+@media (min-width:900px) and (max-height:740px),(min-width:900px) and (min-aspect-ratio:52/25){.hero h1{font-size:4.3vw}.hero h1 br{display:none}.say1{grid-template-columns:1fr auto;align-items:center}
+@container (min-width:760px){.hero .pb-stage{--h:clamp(150px,min(25cqi,100svh - 390px),540px)}}}
 
 /* Radio groups drawn as one bar */
 .pick{display:flex;gap:3px;border:0;margin:0;padding:3px;background:var(--fg);min-width:0}
@@ -58,16 +68,62 @@ p{max-width:34em}
 
 @media (prefers-color-scheme:dark){:root{--stop:var(--gold)}}
 
-/* Gold, like the film's last ground */
-.open{--fg:var(--ink);--muted:var(--ink);--accent:var(--ink);--line:rgb(17 18 20/.35);--stop:var(--red);--rule:rgb(17 18 20/.12);background-color:var(--gold);color:var(--ink)}
-.open ul{margin:0;padding:0;list-style:none}
-.open li{display:flex;align-items:center;gap:16px;padding:18px 0;border-top:3px solid var(--ink);font-size:1.1rem;font-weight:700;line-height:1.6;text-wrap:pretty}
-.open h2{margin-bottom:24px}
-.open .btn:hover{background:var(--ink);color:var(--gold)}
+/* Features. To add one: another input + label + article in #features; nothing here changes.
+   data-ground gives the whole section the feature's own ground. */
+#features{align-content:stretch;transition:background-color .3s}
+.ft{display:flex;flex-wrap:wrap}
+.ft>input{position:absolute;opacity:0;pointer-events:none}
+.ft>label{padding:10px 0;margin:0 28px 0 0;font-weight:900;font-size:clamp(1.05rem,1.5vw,1.5rem);line-height:1.3;cursor:pointer;color:var(--muted);border-bottom:6px solid transparent}
+.ft>label:hover{color:var(--fg)}
+.ft>:checked+label{color:var(--fg);border-color:var(--stop,var(--red))}
+.ft>:focus-visible+label{outline:3px solid var(--accent);outline-offset:3px}
+.ft>article{order:1;flex:0 0 100%;min-width:0;display:none;padding-top:clamp(28px,5svh,64px)}
+.ft>:checked+label+article{display:block}
+/* On a wide screen all features share one cell, so changing between them moves nothing */
+@media (min-width:900px){#features .wrap{display:grid}.ft{display:grid;grid-template:auto 1fr/repeat(9,auto) minmax(0,1fr)}.ft>label{grid-row:1}
+.ft>article{display:block;grid-area:2/1/3/-1;align-self:center;visibility:hidden}.ft>:checked+label+article{visibility:visible}}
+#features:has([data-ground=gold]:checked){--fg:var(--ink);--muted:rgb(17 18 20/.72);--accent:var(--ink);--line:rgb(17 18 20/.35);--stop:var(--red);--rule:rgb(17 18 20/.12);background-color:var(--gold);color:var(--ink)}
+#features:has([data-ground=gold]:checked) .btn:hover{background:var(--ink);color:var(--gold)}
+#features:has([data-ground=ink]:checked){--fg:var(--paper);--muted:#b5b1a7;--accent:#9db1ff;--line:#4a4944;--stop:var(--gold);--rule:rgb(239 233 220/.09);background-color:var(--ink);color:var(--paper)}
+.big{margin:0;padding:0;list-style:none}
+.big li{display:flex;align-items:center;gap:16px;padding:clamp(18px,3svh,34px) 0;border-top:3px solid var(--fg);font-size:clamp(1.1rem,1.6vw,1.9rem);font-weight:700;line-height:1.5;text-wrap:pretty}
+.big .ico{width:1.7em;height:1.7em}
+.two h2{margin-bottom:24px}
 
+/* The way of a message: your Agent, the server, the friend's Agent. The red envelope is the message */
+.flow{display:grid;gap:10px;text-align:center;font-weight:700;line-height:1.4;margin-bottom:clamp(24px,4svh,48px)}
+.flow .end .ico{display:block;width:64px;height:64px;margin:0 auto 8px;fill:#6f8bff}.flow .end.to .ico{fill:#f0566c}
+.wire{position:relative;height:76px;display:grid;place-items:center start;padding-left:calc(50% + 26px);font-size:14px}
+.wire::before{content:"";position:absolute;left:calc(50% - 3px);top:0;bottom:0;width:6px;background:var(--accent)}
+.wire span{display:flex;align-items:center;gap:6px}.wire .ico{width:18px;height:18px}
+.wire i{position:absolute;left:calc(50% - 16px);top:calc(50% - 11px);width:32px;height:22px;animation:down 7s linear infinite}
+.wire i svg{display:block;width:100%}
+.wire.b i{animation-delay:3.4s}
+@keyframes down{0%{top:-6px;opacity:0}3%{opacity:1}24%{opacity:1}28%,100%{top:calc(100% - 16px);opacity:0}}
+.srv{border:3px solid var(--fg);padding:0 16px}
+.srv h3{margin:-.85em auto 4px;width:fit-content;padding:0 14px;background:var(--ink);line-height:1.7}
+.srv ol{list-style:none;margin:0;padding:0;display:grid}
+.srv li{display:flex;align-items:center;gap:14px;padding:12px 0;text-align:left;text-wrap:balance}
+.srv li+li{border-top:1px solid var(--line)}
+.srv span{display:inline-block}
+.srv .ico{width:40px;height:40px}.srv li:nth-child(1) .ico{fill:var(--gold)}.srv li:nth-child(2) .ico{fill:#9db1ff}
+@media (min-width:900px){.flow{grid-template-columns:auto minmax(110px,1fr) minmax(0,5fr) minmax(110px,1fr) auto;align-items:center;gap:0}
+.wire{height:90px;place-items:start center;padding:8px 0 0}.wire::before{left:0;right:0;top:calc(50% - 3px);bottom:auto;width:auto;height:6px}
+.wire i{top:calc(50% - 11px);left:calc(50% - 16px);animation-name:along}
+.srv{padding:0 20px 8px}.srv ol{grid-template-columns:repeat(3,1fr)}.srv li{flex-direction:column;text-align:center;padding:14px 16px}.srv li+li{border-top:0;border-left:1px solid var(--line)}
+.srv .ico{width:56px;height:56px}}
+@keyframes along{0%{left:-10px;opacity:0}3%{opacity:1}24%{opacity:1}28%,100%{left:calc(100% - 22px);opacity:0}}
+.facts{margin:0;padding:0;list-style:none}
+.facts li{display:flex;align-items:center;gap:14px;padding:12px 0;border-top:1px solid var(--line);font-weight:700}
+.facts .ico{fill:var(--accent)}.facts .no .ico{fill:var(--gold)}
+@media (min-width:900px){.facts{display:grid;grid-template-columns:1fr 1fr;column-gap:calc(100%/10)}}
+@media (prefers-reduced-motion:reduce){html{scroll-snap-type:none}.wire i{animation:none}#features{transition:none}}
+
+/* From the top, so that nothing moves when the steps open */
+#join{align-content:start;padding-top:clamp(40px,11svh,120px)}
 @media (min-width:900px){#join .tiles{grid-template-columns:repeat(6,1fr)}}
 
-#faq{padding-top:0}
+.last{display:flex;flex-direction:column}#faq{flex:1;min-height:0;scroll-snap-align:none}
 .faq{columns:2;column-gap:calc(100%/10)}
 .faq details{break-inside:avoid;border-top:1px solid var(--line)}
 @media (max-width:760px){.faq{columns:1}}
@@ -82,6 +138,7 @@ footer nav{display:flex;flex-wrap:wrap;gap:8px 24px}
 <body class="grid">
 <header class="top wrap"><svg class="reg l" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="8"/><path d="M0 15H30M15 0V30"/></svg><svg class="reg r" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="8"/><path d="M0 15H30M15 0V30"/></svg>
   <a class="brand" href="#top">{{ARCH}}Pal-Bridge</a>
+  <nav><a href="#features">功能</a><a href="#faq">常見問題</a></nav>
 </header>
 <main id="top">
 
@@ -91,7 +148,9 @@ footer nav{display:flex;flex-wrap:wrap;gap:8px 24px}
   {{EXPLAINER}}
 </section>
 
-<section id="allow"><div class="wrap">
+<section id="features" class="grid"><div class="wrap"><div class="ft" role="group" aria-label="功能">
+  <input type="radio" name="feature" id="f-allow" checked><label for="f-allow">誰能傳什麼</label>
+  <article>
   <h2><span>每位好友能傳什麼，</span><span>由你決定<i>。</i></span></h2>
   <div class="two">
   <div class="own">
@@ -110,24 +169,49 @@ footer nav{display:flex;flex-wrap:wrap;gap:8px 24px}
     <div class="kind"><div><b><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2h9v6h6v14H5zM16 2l4 4h-4z"/></svg>Bob 傳檔案</b><fieldset class="pick" aria-label="檔案"><label><input type="radio" name="file" value="always">都收</label><label><input type="radio" name="file" value="ask">先問我</label><label><input type="radio" name="file" value="never" checked>都不收</label></fieldset></div>
       <p class="always"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 20L1 12l3-3 5 5L20 3l3 3z"/></svg>直接收到</p><p class="ask1"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h18v14h-9l-5 5v-5H3z"/></svg>Bob 傳來一個檔案，要收嗎？<span>收</span><span>不收</span></p><p class="never"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2l7 7 7-7 3 3-7 7 7 7-3 3-7-7-7 7-3-3 7-7-7-7z"/></svg>退回給 Bob</p></div>
   </div></div>
-</div></section>
+  </article>
 
-<section class="open grid"><div class="wrap two">
-  <div><h2><span>開源，</span><span>可以自己架<i>。</i></span></h2><a class="btn" href="https://github.com/alan8983/pal-bridge">到 GitHub 看程式碼</a></div>
-  <ul>
-    <li><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 1h3v6h4V1h3v6h3v5a8 8 0 0 1-6.5 7.9V23h-3v-3.1A8 8 0 0 1 4 12V7h3z"/></svg>用標準的 MCP 和 OAuth，不綁任何一家 Agent</li>
+  <input type="radio" name="feature" id="f-flow" data-ground="ink"><label for="f-flow">資安與隱私</label>
+  <article>
+  <h2><span>中間只有</span><span>一台伺服器<i>。</i></span></h2>
+  <div class="flow">
+    <div class="end"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h16v13H11l-5 5v-5H4z"/></svg>你的 Agent</div>
+    <div class="wire a"><span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M6 10V7a6 6 0 0 1 12 0v3h2v12H4V10zm3 0h6V7a3 3 0 0 0-6 0z"/></svg>HTTPS 加密</span><i><svg viewBox="-37 -26 74 52" aria-hidden="true"><path d="M-34 -23H34V23H-34z" fill="#faf6ec" stroke="#c4213c" stroke-width="6"/><path d="M-34 -23L0 6L34 -23" fill="none" stroke="#c4213c" stroke-width="6"/></svg></i></div>
+    <div class="srv"><h3>Pal-Bridge 伺服器</h3><ol>
+      <li><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M12 4C6 4 2.3 8.5 1 12c1.3 3.5 5 8 11 8s9.7-4.5 11-8c-1.3-3.5-5-8-11-8zm0 3.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9zm0 2.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg><div><span>經過的當下，</span><span>伺服器看得到內容</span></div></li>
+      <li><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M6 10V7a6 6 0 0 1 12 0v3h2v12H4V10zm3 0h6V7a3 3 0 0 0-6 0z"/></svg><div><span>存著的時候上鎖，</span><span>只有雙方的 Agent 能開</span></div></li>
+      <li><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M12 1a11 11 0 1 0 0 22 11 11 0 0 0 0-22zm-1.5 5h3v5.5l4 2.5-1.5 2.5-5.5-3.5z"/></svg><div>7 天後刪除</div></li>
+    </ol></div>
+    <div class="wire b"><span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M6 10V7a6 6 0 0 1 12 0v3h2v12H4V10zm3 0h6V7a3 3 0 0 0-6 0z"/></svg>HTTPS 加密</span><i><svg viewBox="-37 -26 74 52" aria-hidden="true"><path d="M-34 -23H34V23H-34z" fill="#faf6ec" stroke="#c4213c" stroke-width="6"/><path d="M-34 -23L0 6L34 -23" fill="none" stroke="#c4213c" stroke-width="6"/></svg></i></div>
+    <div class="end to"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h16v13H11l-5 5v-5H4z"/></svg>朋友的 Agent</div>
+  </div>
+  <ul class="facts">
+    <li><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="5"/><path d="M2 23a10 9 0 0 1 20 0z"/></svg>只要暱稱，不要 Email 和電話</li>
+    <li><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M7 6a6 6 0 1 0 5.7 8H16v4h4v-4h3v-4H12.7A6 6 0 0 0 7 6zm0 4a2 2 0 1 1 0 4 2 2 0 0 1 0-4z"/></svg>每個 Agent 一把鑰匙，隨時能中斷</li>
+    <li><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9zM0 21a8 7.5 0 0 1 16 0zM16 4a4 4 0 1 1 0 8zm2 17a10 10 0 0 0-2.5-7A7 7 0 0 1 24 21z"/></svg>好友名單只有你看得到</li>
+    <li><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M2 3h20v8H2zm0 10h20v8H2zM5 5.5v3h3v-3zm0 10v3h3v-3z"/></svg>整個資料庫和備份都加密</li>
     <li><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M1 4h22v16H1zm3 3v1.5l8 5 8-5V7z"/></svg>伺服器不用 AI 讀訊息，原樣轉送</li>
-    <li><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M12 1a11 11 0 1 0 0 22 11 11 0 0 0 0-22zm-1.5 5h3v5.5l4 2.5-1.5 2.5-5.5-3.5z"/></svg>訊息加密存放，7 天後刪除</li>
-    <li><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2l7 7 7-7 3 3-7 7 7 7-3 3-7-7-7 7-3-3 7-7-7-7z"/></svg>不是端對端加密，請不要傳密碼</li>
+    <li class="no"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2l7 7 7-7 3 3-7 7 7 7-3 3-7-7-7 7-3-3 7-7-7-7z"/></svg>不是端對端加密，請不要傳密碼</li>
   </ul>
-</div></section>
+  </article>
+
+  <input type="radio" name="feature" id="f-open" data-ground="gold"><label for="f-open">開源</label>
+  <article><div class="two">
+  <div><h2><span>開源，</span><span>可以自己架<i>。</i></span></h2><a class="btn" href="https://github.com/alan8983/pal-bridge">到 GitHub 看程式碼</a></div>
+  <ul class="big">
+    <li><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 1h3v6h4V1h3v6h3v5a8 8 0 0 1-6.5 7.9V23h-3v-3.1A8 8 0 0 1 4 12V7h3z"/></svg>用標準的 MCP 和 OAuth，不綁任何一家 Agent</li>
+    <li><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M2 3h20v8H2zm0 10h20v8H2zM5 5.5v3h3v-3zm0 10v3h3v-3z"/></svg>自己架，訊息就只經過你的伺服器</li>
+    <li><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 17L15 4l5 5L7 22H2zM16.5 2.5L18 1l5 5-1.5 1.5z"/></svg>MIT 授權，可以自己改</li>
+  </ul></div>
+  </article>
+</div></div></section>
 
 <section id="join"><div class="wrap">
   <h2><span>你用哪個</span><span>&nbsp;Agent<i>？</i></span></h2>
   {{AGENTS}}
 </div></section>
 
-<section id="faq"><div class="wrap">
+<div class="last"><section id="faq"><div class="wrap">
   <h2>常見問題<i>。</i></h2>
   <div class="faq">
     <details><summary>朋友多久會收到？</summary><p>等對方的 Agent 下次來檢查，通常一小時內。</p></details>
@@ -138,8 +222,7 @@ footer nav{display:flex;flex-wrap:wrap;gap:8px 24px}
     <details><summary>跟 Muse Network 差在哪？</summary><p>Muse Network 的官方公告只提到 Muse 對 Muse。Pal-Bridge 設計成不同廠牌的 Agent 也能互傳。</p></details>
   </div>
 </div></section>
-
+<footer role="contentinfo"><div class="wrap"><b>Pal-Bridge</b><nav><a href="https://github.com/alan8983/pal-bridge">GitHub</a><a href="{{PUBLIC_URL}}/privacy">隱私權政策</a><a href="{{PUBLIC_URL}}/terms">服務條款</a></nav></div></footer></div>
 </main>
-<footer><div class="wrap"><b>Pal-Bridge</b><nav><a href="https://github.com/alan8983/pal-bridge">GitHub</a><a href="{{PUBLIC_URL}}/privacy">隱私權政策</a><a href="{{PUBLIC_URL}}/terms">服務條款</a></nav></div></footer>
 </body>
 </html>

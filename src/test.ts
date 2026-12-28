@@ -205,7 +205,7 @@ async function socialLogin() {
     assert.equal((await viaGoogle('other-app')).res.status, 400, 'an id_token for another app is refused');
 
     // No Google account: a nickname alone, which the same browser gets back to.
-    assert.match(await (await fetch(`${base}/oauth/authorize?${new URLSearchParams(params)}`)).text(), /用 Google 帳號[\s\S]*name="name"/);
+    assert.match(await (await fetch(`${base}/oauth/authorize?${new URLSearchParams(params)}`)).text(), /用 Google 帳號[\s\S]*第一次來[\s\S]*開新帳號[\s\S]*name="name"/, 'the bubble points at Google');
     assert.match(await (await post('/oauth/authorize', { name: 'evil.com', nologin: '1' })).text(), /暱稱要 1～20 個字/);
     const nick = await post('/oauth/authorize', { name: 'Nia', nologin: '1' }), nickCookie = cookieOf(nick), nickToken = await tokenOf(nick);
     const nickAgain = await post('/oauth/authorize', { reuse: '1', nologin: '1' }, nickCookie);
@@ -648,6 +648,9 @@ try {
   // The authorize page asks first whether the user is new, and the invite page says it too.
   assert.match(consent, /開新帳號[\s\S]*回到我的帳號/);
   assert.match(joinPage, /已經接過 Pal-Bridge[\s\S]*通行碼/);
+  // The bubble: copy the address, add the connector, copy the sentence; on the authorize page it points at the new account.
+  assert.match(joinPage, /for-claude"[\s\S]*?data-tip[^>]*><h3>複製這個網址[\s\S]*?data-next="接好了"[\s\S]*?data-done="貼給 Claude/);
+  assert.match(consent, /class="tip">第一次來/);
 
   await accessControl();
   await badRequests();

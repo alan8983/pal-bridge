@@ -222,6 +222,7 @@ const STYLE = `<style>
 button.pick{display:flex;width:100%;padding:16px;font-family:inherit;font-weight:700;line-height:1.7;color:var(--fg);text-align:left;cursor:pointer}
 button.pick::after{content:"→";margin-left:auto}
 .pick [role=alert]{color:var(--fg)}.pick input{width:100%;font:inherit;padding:12px;border:1px solid var(--fg);background:var(--bg);color:var(--fg)}
+.picks:has([open])>.tip{display:none}.picks>.tip{margin-bottom:10px}.pick form .tip{margin:-8px 0 16px}
 .pass .say{font:700 clamp(1.15rem,5.6vw,1.7rem)/1.4 ui-monospace,Consolas,monospace;text-align:center;white-space:nowrap}</style>`;
 
 /** The consent page. login: Google or Facebook still has to say who this is, unless the user goes on without one. known: the account this browser used. */
@@ -233,16 +234,19 @@ function askPage(res: ServerResponse, p: URLSearchParams, agent: Agent, o: { log
   const row = (ico: string, text: string) => `<button class="pick">${ico}${text}</button>`;
   const box = (ico: string, title: string, bad: string | false, inner: string) => `<details name="who" class="pick"${bad ? ' open' : ''}><summary>${ico}${title}</summary>
 ${bad ? `<p role="alert"><strong>${bad}</strong></p>` : ''}${form(inner)}</details>`;
+  const tip = (text: string) => `<div class="tip">${text}</div>`; // points up at the row before it, gone once a row is open
+  const first = tip('第一次來，按這個'); // at Google when it is on (no 通行碼 to keep), else at the nickname
   page(res, 200, '連接 Pal-Bridge', `${STYLE}
 <h1>讓 ${esc(agent.name)} 替你跟朋友傳訊息？</h1>
 <div class="bridge"><div class="me">${icon('<path d="M4 3h16v13H11l-5 5v-5H4z"/>')}<b>${esc(agent.name)}<br>${esc(agent.host)}</b></div>
 <svg class="arch" viewBox="0 0 120 50" role="img" aria-label="經過 Pal-Bridge"><path d="M4 46Q60 -30 116 46M0 46H120" fill="none" stroke="var(--accent)" stroke-width="5"/><circle cx="60" cy="8" r="7" fill="var(--red)"/></svg>
 <div class="pal">${PERSON}<b>你的朋友<br>&nbsp;</b></div></div>
 <div class="picks">
-${o.login ? LOGINS.map((l) => form(row(LOGO[l.id], `同意，用 ${l.name} 帳號連接`), l.id)).join('\n') : ''}
-${o.known ? form(`<input type="hidden" name="reuse" value="1">${nologin}${row(PERSON, `同意，繼續用「${esc(o.known.display_name)}」`)}`) : ''}
-${box(PERSON, '開新帳號，只要暱稱', o.bad === 'name' && '暱稱要 1～20 個字、一行、不能有網址。', `<p><input name="name" required maxlength="20" placeholder="朋友怎麼叫你" aria-label="暱稱" autocomplete="nickname"></p>${nologin}
+${o.login ? LOGINS.map((l, i) => form(row(LOGO[l.id], `同意，用 ${l.name} 帳號連接`), l.id) + (i || o.known ? '' : first)).join('\n') : ''}
+${o.known ? form(`<input type="hidden" name="reuse" value="1">${nologin}${row(PERSON, `同意，繼續用「${esc(o.known.display_name)}」`)}`) + tip('你來過，按這個') : ''}
+${box(PERSON, '開新帳號，只要暱稱', o.bad === 'name' && '暱稱要 1～20 個字、一行、不能有網址。', `<p><input name="name" required maxlength="20" placeholder="朋友怎麼叫你" aria-label="暱稱" autocomplete="nickname"></p>${tip('填好，再按同意')}${nologin}
 <p><button class="btn">同意並連接</button></p>`)}
+${o.known || o.login ? '' : first}
 ${box(KEY, '回到我的帳號，填通行碼', o.bad === 'code' && '這組碼不對，或已經失效。跟已經接上的 Agent 說「我要接另一個 Agent」，就會拿到新的。', `<p><input name="link_code" required maxlength="30" placeholder="通行碼或連接碼" aria-label="通行碼或連接碼" autocomplete="off" autocapitalize="characters"></p>
 <p><button class="btn">同意並連接</button></p>`)}
 </div>

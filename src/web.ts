@@ -83,7 +83,7 @@ export const say = (text: string, long = false) => `<p class="say">${long ? `<sp
 export const COPY = `<script>
 async function copy(b) {
   const s = b.parentElement.previousElementSibling;
-  try { await navigator.clipboard.writeText(s.textContent); b.textContent = '已複製'; }
+  try { await navigator.clipboard.writeText(s.textContent); b.textContent = '已複製'; b.dispatchEvent(new Event('copy', { bubbles: true })); } // the event a copy by hand fires too; GUIDE listens
   catch { getSelection().selectAllChildren(s); b.textContent = document.execCommand('copy') ? '已複製' : '請長按上面的字複製'; }
   setTimeout(() => { b.textContent = '複製'; }, 2500);
 }
@@ -91,17 +91,53 @@ async function copy(b) {
 
 const tile = (a: AgentTile, on: boolean) => {
   const [x, y, fill, points] = a.shape;
-  return `<label><input type="radio" name="agent" value="${a.key}" aria-label="${a.name === '別的' ? '別的 Agent' : a.name}"${on ? ' checked' : ''}><svg viewBox="${x} ${y} 160 132" aria-hidden="true"><polygon points="${points}" transform="translate(7 7)" fill="url(#tile-dots)"/><polygon points="${points}" fill="${fill}"/><text x="${x + 80}" y="${y + 73}">${a.name}</text></svg></label>`;
+  return `<label><input type="radio" name="agent" autocomplete="off" value="${a.key}" aria-label="${a.name === '別的' ? '別的 Agent' : a.name}"${on ? ' checked' : ''}><svg viewBox="${x} ${y} 160 132" aria-hidden="true"><polygon points="${points}" transform="translate(7 7)" fill="url(#tile-dots)"/><polygon points="${points}" fill="${fill}"/><text x="${x + 80}" y="${y + 73}">${a.name}</text></svg></label>`;
 };
+
+/**
+ * The bubble that points at the next thing to press: the tiles, then each step with a data-tip, in order. A copy moves it on, or its own button (data-next).
+ * Without JS there is no bubble and the numbered steps stand alone. Kept in sessionStorage: phones reload the page after a visit to the Agent's app.
+ */
+const GUIDE = `<script>
+(() => {
+  const box = document.querySelector('.agents'), tip = document.createElement('div'), key = 'guide' + location.pathname;
+  const chosen = () => box.querySelector('input:checked');
+  const stops = () => [...box.querySelectorAll('.for-' + chosen().value + ' li[data-tip]')].flatMap((li) => [[li, li.dataset.tip], ...(li.dataset.done ? [[li, li.dataset.done]] : [])]);
+  let at = 0;
+  tip.className = 'tip'; tip.setAttribute('role', 'status');
+  const point = (scroll) => {
+    const all = chosen() ? stops() : [], [li, text] = all[at = Math.min(at, Math.max(all.length - 1, 0))] ?? [box.querySelector('.any'), '按你用的那個'];
+    li.append(tip);
+    tip.textContent = text;
+    if (li.dataset.next) { const b = document.createElement('button'); b.type = 'button'; b.textContent = li.dataset.next; b.onclick = () => go(at + 1); tip.append(b); }
+    if (scroll) tip.scrollIntoView({ block: 'nearest' });
+  };
+  const go = (to) => {
+    at = to; point(true);
+    try { sessionStorage.setItem(key, JSON.stringify([chosen().value, at])); } catch {}
+  };
+  box.addEventListener('change', () => go(0));
+  document.addEventListener('copy', (e) => {
+    const el = e.target.closest?.('.agents li') ?? getSelection().anchorNode?.parentElement?.closest('.agents li');
+    const i = chosen() ? stops().findIndex(([li]) => li === el) : -1;
+    if (i >= 0) go(i + 1);
+  });
+  let saved;
+  try { saved = JSON.parse(sessionStorage.getItem(key)); } catch {}
+  const was = saved && [...box.querySelectorAll('input')].find((r) => r.value === saved[0]);
+  if (was) { was.checked = true; at = saved[1]; }
+  point(!!was);
+})();
+</script>`;
 
 /** What to do in one Agent. Only Muse adds the connector by itself; on the others the person does it first (path). */
 const steps = (a: AgentTile, inviteUrl?: string, code?: string | null) => {
   const name = a.key === 'other' ? '你的 Agent' : a.name;
-  return `<div class="steps for-${a.key}">${a.need ? `<p class="need"><b>${name} 要符合：</b>${a.need}</p>` : ''}
+  return `<div class="steps for-${a.key}" style="--a:${a.shape[2]}">${a.need ? `<p class="need"><b>${name} 要符合：</b>${a.need}</p>` : ''}
 <ol>${a.path ? `
-<li><h3>在 ${name} 新增 connector</h3><p class="path">${a.path.map((s) => `<b>${s}</b>`).join('<i>→</i>')}</p></li>
-<li><h3>網址填這個</h3>${say(`${config.publicUrl}/mcp`)}${a.note ? `<p>${a.note}</p>` : ''}</li>` : ''}
-<li><h3>把這句話傳給 ${name}${a.chat ?? ''}</h3>${say((a.path ? connectedSentence : museSentence)(inviteUrl), true)}</li>${a.path ? '' : `
+<li data-tip="按這裡複製"><h3>複製這個網址</h3>${say(`${config.publicUrl}/mcp`)}</li>
+<li data-tip="到 ${name} 照順序按" data-next="接好了"><h3>在 ${name} 新增 connector，貼上網址</h3><p class="path">${a.path.map((s) => `<b>${s}</b>`).join('')}</p>${a.note ? `<p>${a.note}</p>` : ''}</li>` : ''}
+<li data-tip="按這裡複製" data-done="貼給 ${name}，它會接著問你"><h3>把這句話傳給 ${name}${a.chat ?? ''}</h3>${say((a.path ? connectedSentence : museSentence)(inviteUrl), true)}</li>${a.path ? '' : `
 <li><h3>${name} 問你兩次，都按同意；問用戶端編號，填 muse</h3></li>`}${inviteUrl ? '' : `
 <li><h3>跟 ${name} 說「我要邀朋友」，把連結傳給朋友</h3></li>`}
 </ol>${a.tested ? '' : `<p>我們還沒親自測過${a.key === 'other' ? '這一種' : ` ${name}`}，步驟可能有出入。</p>`}${a.url ? `
@@ -111,10 +147,10 @@ const steps = (a: AgentTile, inviteUrl?: string, code?: string | null) => {
 /** Tiles, one per Agent, all equal: we don't know which one a visitor uses. Pressing one shows its steps. */
 const picker = (open: string | null, inviteUrl?: string, code?: string | null) => `<style>${[...AGENTS.map((a) => a.key), 'connected'].map((k) => `.agents:has([value=${k}]:checked) .for-${k}`).join(',')}{display:block}</style>
 <div class="agents"><svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><pattern id="tile-dots" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(30)"><circle cx="4" cy="4" r="2.4" fill="var(--dot)"/></pattern></defs></svg>
-<fieldset class="tiles" aria-label="你用的 Agent">${AGENTS.map((a) => tile(a, a.key === open)).join('')}${inviteUrl ? `<label class="done"><input type="radio" name="agent" value="connected">${icon('<path d="M9 20L1 12l3-3 5 5L20 3l3 3z"/>')}我的 Agent 已經接過 Pal-Bridge</label>` : ''}</fieldset>
+<fieldset class="tiles" aria-label="你用的 Agent">${AGENTS.map((a) => tile(a, a.key === open)).join('')}<div class="any"></div>${inviteUrl ? `<label class="done"><input type="radio" name="agent" value="connected">${icon('<path d="M9 20L1 12l3-3 5 5L20 3l3 3z"/>')}我的 Agent 已經接過 Pal-Bridge</label>` : ''}</fieldset>
 ${AGENTS.map((a) => steps(a, inviteUrl, a.key === open ? code : null)).join('\n')}${inviteUrl ? `
-<div class="steps for-connected"><ol><li><h3>把這句話傳給接過的那個 Agent</h3>${say(connectedSentence(inviteUrl), true)}</li></ol>
-<p>想換成別的 Agent：在上面選它，授權時${sameLogin}，就會回到同一個帳號。</p></div>` : ''}</div>${COPY}`;
+<div class="steps for-connected"><ol><li data-tip="按這裡複製" data-done="貼給它，它會接著問你"><h3>把這句話傳給接過的那個 Agent</h3>${say(connectedSentence(inviteUrl), true)}</li></ol>
+<p>想換成別的 Agent：在上面選它，授權時${sameLogin}，就會回到同一個帳號。</p></div>` : ''}</div>${COPY}${GUIDE}`;
 
 function invitePage(res: ServerResponse, inviteUrl: string, inv: { agent: string | null; agent_code: string | null }) {
   page(res, 200, '朋友邀你用 Agent 互傳訊息', `<style>
