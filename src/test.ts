@@ -589,7 +589,7 @@ try {
   const second = (await callL('get_updates')).data;
   assert.equal(second.primary_agent, false);
   assert.deepEqual(second.updates, [], 'nothing to announce for an Agent that is not the primary one');
-  assert.ok(second.updates_for_primary_agent.length, 'but there when the user asks');
+  assert.ok(!JSON.stringify(second).includes('agent_added"') && /get_messages/.test(second.handling), 'not under another name either; it is told where to look when the user asks');
   assert.match(second.about_this_agent, /Ask the user once/);
   assert.equal((await callL('get_updates')).data.about_this_agent, undefined, 'the user is asked once');
   assert.deepEqual((await callL('get_my_circles')).data.next_steps, [], 'setup is left to the primary Agent');
@@ -608,6 +608,8 @@ try {
   assert.equal((await callL('send_message', { person_id: bobId, text: '七點見' })).data.still_to_tell, undefined, 'not the business of another Agent');
   const waiting = (await callP('send_message', { person_id: bobId, text: '七點見' })).data.still_to_tell;
   assert.deepEqual(waiting.map((x: any) => x.text), ['你想玩哪一款？'], 'messages only, not the news of a new friend');
+  assert.ok(!JSON.stringify((await callL('get_updates')).data).includes('你想玩哪一款'), 'a waiting message does not reach another Agent through get_updates');
+  assert.ok((await callL('get_messages', { person_id: bobId })).data.messages.some((x: any) => x.text === '你想玩哪一款？'), 'only when it looks for it');
   await callP('mark_told', { update_ids: (await callP('get_updates')).data.updates.map((x: any) => x.update_id) });
   assert.equal((await callP('send_message', { person_id: bobId, text: '好' })).data.still_to_tell, undefined, 'nothing left once told');
   // Only the primary Agent reports the calendar, and an empty one has to be meant.
