@@ -6,6 +6,9 @@ export function taipeiDate(at: Date = new Date()): string {
   return new Date(at.getTime() + TPE_OFFSET_MS).toISOString().slice(0, 10);
 }
 
+/** An ISO instant with the Taipei offset written out: with a bare Z, Agents tell the user the UTC hour as if it were local. */
+export const taipeiTime = (iso: string) => new Date(Date.parse(iso) + TPE_OFFSET_MS).toISOString().slice(0, 19) + '+08:00';
+
 /** Days between two YYYY-MM-DD strings (b - a). */
 export function daysBetween(a: string, b: string): number {
   return Math.round((Date.parse(b) - Date.parse(a)) / 86400e3);

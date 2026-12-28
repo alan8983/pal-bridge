@@ -11,7 +11,7 @@ import { wake } from './wake.ts';
 import { db } from './db.ts';
 import { hasLink, keysOf } from './auth.ts';
 import { open, seal, type Opener } from './seal.ts';
-import { taipeiDate } from './time.ts';
+import { taipeiDate, taipeiTime } from './time.ts';
 
 const H = 3600e3;
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -162,7 +162,7 @@ type Msg = { id: string; from_id: string; to_id: string; text: string; keys: str
 const msgAad = (m: { id: string; from_id: string; to_id: string }) => `${m.id}|${m.from_id}|${m.to_id}`;
 /** text is null when the asking Agent was connected after the message was sent: it was never sealed to that Agent. */
 function msgView(userId: string, m: Msg, opener?: Opener) {
-  const base = { message_id: m.id, from: m.from_id === userId ? 'me' : nameOf(m.from_id), sent_at: m.created_at };
+  const base = { message_id: m.id, from: m.from_id === userId ? 'me' : nameOf(m.from_id), sent_at: taipeiTime(m.created_at) };
   // Waiting for the receiver's yes: their Agent learns what kind of thing it is, not what it says.
   if (m.state === 'held' && m.to_id === userId) return { ...base, text: null, waiting_for_ok: m.kinds.split(',') };
   if (m.keys === null) return { ...base, text: m.text }; // from before sealing
@@ -540,6 +540,7 @@ export function tick(now: number) {
   db.prepare('DELETE FROM busy WHERE date < ?').run(today);
   db.prepare('DELETE FROM messages WHERE created_at < ?').run(iso(now - config.messageDays * 24 * H));
   db.prepare('DELETE FROM invites WHERE expires_at <= ?').run(iso(now));
+  db.prepare('DELETE FROM shown WHERE at < ?').run(iso(now - config.updatesLookbackHours * H));
   // Wishes with no plan leave the pool after WISH_POOL_DAYS; the owner's Agent asks whether to renew.
   const stale = db.prepare(`SELECT id, user_id FROM wishes w WHERE status = 'open' AND pooled_at < ?
     AND NOT EXISTS (SELECT 1 FROM proposals p WHERE p.wish_id = w.id AND p.status IN ('open','cooling'))`)
@@ -650,16 +651,16 @@ function message(kind: string, v: Record<string, any>): string {
 type Ev = { id: string; created_at: string; kind: string; proposal_id: string | null; wish_id: string | null; other_id: string | null; circle_id: string | null };
 
 /**
- * Pure read: recent updates with stable ids. The caller (the Agent) remembers which ids it already showed.
- * shownUntil: another Agent of the user fetched everything up to here, so it already told the user.
+ * Pure read: recent updates with stable ids. already_shown: the primary Agent fetched it before (markShown).
+ * By id, not by time: a held message let in later, or an old wish in a circle the user just joined, is still new.
  */
-export function updatesFor(userId: string, now: number, opener?: Opener, shownUntil: string | null = null) {
-  const mark = (at: string) => shownUntil !== null && at <= shownUntil && { already_shown: true };
+export function updatesFor(userId: string, now: number, opener?: Opener) {
+  const mark = (id: string) => has('SELECT 1 FROM shown WHERE user_id = ? AND update_id = ?', userId, id) && { already_shown: true };
   const since = iso(now - config.updatesLookbackHours * H);
   const events = db.prepare(`SELECT id, created_at, kind, proposal_id, wish_id, other_id, circle_id FROM events
     WHERE user_id = ? AND created_at > ? ORDER BY created_at, rowid`).all(userId, since) as Ev[];
   const out = events.flatMap((e): Record<string, any>[] => {
-    const base = { update_id: e.id, kind: e.kind, ...mark(e.created_at) };
+    const base = { update_id: e.id, kind: e.kind, ...mark(e.id) };
     if (PROPOSAL_KINDS.includes(e.kind)) {
       const v = viewFor(userId, e.proposal_id!, now);
       if (!v || ((e.kind === 'confirmed' || e.kind === 'changed') && v.status !== 'confirmed')) return []; // superseded by 'cancelled'
@@ -700,19 +701,26 @@ export function updatesFor(userId: string, now: number, opener?: Opener, shownUn
   for (const m of msgs) {
     const v = msgView(userId, m, opener);
     if (m.state === 'held') {
-      out.push({ update_id: `msg-${m.id}-ask`, kind: 'message_waiting', ...mark(m.created_at), person_id: m.from_id, ...v,
+      out.push({ update_id: `msg-${m.id}-ask`, kind: 'message_waiting', ...mark(`msg-${m.id}-ask`), person_id: m.from_id, ...v,
         message: `${v.from} 想傳給你一則含${(m.kinds.split(',') as Kind[]).map((k) => KIND_LABELS[k]).join('和')}的訊息，要收嗎？` });
       continue;
     }
-    out.push({ update_id: `msg-${m.id}`, kind: 'message', ...mark(m.created_at), person_id: m.from_id, ...v, message: v.text === null
+    out.push({ update_id: `msg-${m.id}`, kind: 'message', ...mark(`msg-${m.id}`), person_id: m.from_id, ...v, message: v.text === null
       ? `${v.from} 傳過一則訊息給你，但那時這個 Agent 還沒接上，打不開。沒看過的話，請對方再傳一次。`
       : `${v.from} 傳了訊息給你。` });
   }
   // New wishes in the pool: the Agent bundles these into at most one message a day, except when the user was asked by name.
   for (const w of poolWishes(userId, now).filter((w) => w.created_at > since).reverse()) {
-    out.push({ update_id: `wish-${w.id}`, kind: 'new_wish', ...mark(w.created_at), message: askedByName(userId, w.id) ? `${nameOf(w.user_id)} 想約你：${w.text}` : `${nameOf(w.user_id)}：${w.text}`, wish: poolView(userId, w) });
+    out.push({ update_id: `wish-${w.id}`, kind: 'new_wish', ...mark(`wish-${w.id}`), message: askedByName(userId, w.id) ? `${nameOf(w.user_id)} 想約你：${w.text}` : `${nameOf(w.user_id)}：${w.text}`, wish: poolView(userId, w) });
   }
   return out;
+}
+
+/** What the primary Agent fetched counts as told to the user. */
+export function markShown(userId: string, updateIds: string[], now: number) {
+  tx(() => {
+    for (const id of updateIds) db.prepare('INSERT OR IGNORE INTO shown (user_id, update_id, at) VALUES (?, ?, ?)').run(userId, id, iso(now));
+  });
 }
 
 export function respond(userId: string, proposalId: string, answer: 'join' | 'skip', now: number): string | null {

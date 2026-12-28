@@ -11,7 +11,7 @@ Object.assign(process.env, {
   REFILL_BEFORE_EVENT_HOURS: '1', WISH_POOL_DAYS: '30',
 });
 const { db } = await import('./db.ts');
-const { createUser, hasLink, issueKey, issueToken } = await import('./auth.ts');
+const { createUser, hasLink, issueKey, issueToken, newLinkCode, redeemLinkCode } = await import('./auth.ts');
 const { openerOf } = await import('./seal.ts');
 const E = await import('./engine.ts');
 
@@ -364,6 +364,15 @@ E.setPermissions(u.Bob, u.Alan, { file: 'always', media: 'never' });
 assert.deepEqual([stateOf(both.message_id), stateOf(pic.message_id), E.permissionsFor(u.Bob, u.Alan).chosen], ['ok', 'declined', true]);
 assert.deepEqual((E.messagesWith(u.Bob, u.Alan, K.Bob).find((m) => m.message_id === both.message_id) as any).attachment, file);
 assert.deepEqual(E.permissionsFor(u.Alan, u.Bob).accepts, { link: 'ask', media: 'ask', file: 'ask' }, 'each side chooses for itself');
+// Told once, by id: what was fetched is marked, but a message let in only now is new however old it is.
+const marks = (at: number) => E.updatesFor(u.Bob, at, K.Bob).filter((x) => !x.already_shown).map((x) => x.update_id);
+db.prepare("UPDATE messages SET state = 'held' WHERE id = ?").run(both.message_id);
+E.markShown(u.Bob, marks(tM), tM);
+assert.deepEqual(marks(tM + MIN), [], 'nothing is announced twice');
+db.prepare("UPDATE messages SET state = 'ok' WHERE id = ?").run(both.message_id);
+assert.deepEqual(marks(tM + MIN), [`msg-${both.message_id}`]);
+assert.ok(E.updatesFor(u.Alan, tM + 2 * MIN, K.Alan).every((x) => !x.already_shown), 'per user');
+const shownRows = () => (db.prepare('SELECT COUNT(*) AS n FROM shown').get() as { n: number }).n;
 db.prepare('DELETE FROM messages WHERE id IN (?, ?, ?, ?)').run(waits.message_id, no.message_id, both.message_id, pic.message_id);
 // Links are noticed however they are spelled; ordinary text is not.
 E.setPermissions(u.Bob, u.Alan, { link: 'never' });
@@ -390,7 +399,9 @@ for (let i = 0; i < 40; i++) E.sendMessage(u.Cara, u.Alan, 'spam', tM);
 assert.equal((db.prepare('SELECT COUNT(*) AS n FROM messages WHERE from_id = ?').get(u.Cara) as any).n, 30, 'rate limit per sender');
 E.unfriend(u.Alan, u.Bob);
 assert.deepEqual([kinds('Bob', tM, 'message'), E.messagesWith(u.Alan, u.Bob)], [[], []], 'unfriending deletes the thread');
+assert.ok(shownRows());
 E.tick(tM + 31 * 24 * 60 * MIN);
+assert.equal(shownRows(), 0, 'pruned once get_updates no longer returns them');
 assert.equal((db.prepare('SELECT COUNT(*) AS n FROM messages').get() as any).n, 0, 'messages are deleted after MESSAGE_DAYS');
 
 // --- Privacy sweep over everything any user was shown ---
@@ -514,5 +525,22 @@ assert.equal(wakes.length, 6, 'after 5 failed calls in a row the webhook is swit
   assert.equal(E.plusOne(g, 'slow', true, t1 + 46 * MIN), null, 'and +1 still answers as before');
   assert.ok(!E.poolFor(f, t1 + 46 * MIN).some((w) => w.wish_id === 'slow'), 'gone for those going');
   assert.ok(!E.poolFor(g, t1 + 121 * MIN).some((w) => w.wish_id === 'slow'), 'gone once their own deadline passed');
+}
+// --- limits: 30 messages an hour, 50 unused invites, a link code for 10 minutes ---
+{
+  const [a, b] = ['LimA', 'LimB'].map((n) => createUser(n).id);
+  for (const x of [a, b]) issueKey(x);
+  E.joinCircle(b, (E.createInvite(a, null, null, null, T0) as { token: string }).token, T0);
+  for (let i = 0; i < 30; i++) assert.equal(typeof E.sendMessage(a, b, 'x', T0), 'object');
+  assert.equal(E.deleteMessages(a, b), 30);
+  assert.match(String(E.sendMessage(a, b, 'x', T0 + MIN)), /too many/, 'deleting the thread does not reset the hourly cap');
+  assert.equal(typeof E.sendMessage(a, b, 'x', T0 + 61 * MIN), 'object');
+
+  for (let i = 0; i < 50; i++) assert.equal(typeof E.createInvite(a, null, null, null, T0), 'object');
+  assert.match(String(E.createInvite(a, null, null, null, T0)), /too many/);
+  assert.equal(typeof E.createInvite(a, null, null, null, T0 + 8 * 24 * 60 * MIN), 'object', 'expired links do not count');
+
+  assert.equal(redeemLinkCode(newLinkCode(a, T0), T0 + 10 * MIN), undefined, 'expired');
+  assert.equal(redeemLinkCode(newLinkCode(a, T0), T0 + 9 * MIN)?.id, a);
 }
 console.log('ENGINE OK');

@@ -183,6 +183,13 @@ CREATE TABLE IF NOT EXISTS events (
   kind TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+-- Updates the user's primary Agent has fetched, so no Agent announces them again. Ids only; pruned once out of the get_updates window.
+CREATE TABLE IF NOT EXISTS shown (
+  user_id TEXT NOT NULL REFERENCES users(id),
+  update_id TEXT NOT NULL,
+  at TEXT NOT NULL,
+  PRIMARY KEY (user_id, update_id)
+);
 CREATE INDEX IF NOT EXISTS events_user_time ON events (user_id, created_at);
 CREATE INDEX IF NOT EXISTS pm_user ON proposal_members (user_id);
 CREATE INDEX IF NOT EXISTS proposals_status ON proposals (status);

@@ -1,11 +1,11 @@
 // End-to-end self test: real server on a temp DB, flows 1-2 of SCOPE.md Alpha, plus privacy checks.
 // npm test
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';
 import { createServer as createHttp } from 'node:http';
-import { createServer } from 'node:net';
+import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -27,7 +27,8 @@ const freePort = () => new Promise<number>((done) => {
 });
 const PORT = await freePort();
 const BASE = `http://localhost:${PORT}`;
-const server = await startServer(PORT, {});
+const DB = { DB_PATH: join(mkdtempSync(join(tmpdir(), 'hc-')), 't.db'), DB_KEY: 'cd'.repeat(32) };
+const server = await startServer(PORT, DB);
 const seen: string[] = []; // every tool output, for the privacy sweep
 
 /** Where the authorize page sends the browser: at once, or by way of the page that shows a new 通行碼 (made a redirect again here). */
@@ -39,6 +40,7 @@ async function granted(r: Promise<Response>): Promise<Response & { pass?: string
   return Object.assign(new Response(null, { status: 302, headers }), { pass });
 }
 
+let lastPass: string | undefined; // the 通行碼 the last login() was shown, if any
 /** A new account the way an Agent gets one: OAuth with a nickname on the authorize page (no cookie = new account). With { link_code }: one more Agent on an existing account. */
 async function login(who: string | { link_code: string }) {
   const redirect_uri = 'https://client.example/cb';
@@ -49,6 +51,7 @@ async function login(who: string | { link_code: string }) {
   const form = await fetch(`${BASE}/oauth/authorize?${new URLSearchParams(params)}`);
   assert.equal(form.headers.get('referrer-policy'), 'same-origin', 'with no-referrer, browsers post the form with Origin: null and get a 403');
   const res = await granted(fetch(`${BASE}/oauth/authorize`, { method: 'POST', redirect: 'manual', headers: { origin: BASE }, body: new URLSearchParams({ ...params, ...(typeof who === 'string' ? { name: who } : who) }) }));
+  lastPass = res.pass;
   if (typeof who !== 'string') {
     assert.equal(res.headers.get('set-cookie'), null, 'a link code leaves no cookie: disconnecting that Agent must keep it out');
     if (res.status === 200) return (await res.text()).match(/這組碼不對/)![0];
@@ -74,6 +77,67 @@ async function mcp(key: string) {
     seen.push(text);
     return { error: r.isError ? text : null, data: r.structuredContent as any };
   };
+}
+
+/** Getting back in and being kept out: operator commands, 通行碼, link codes, invites, the cap on Agents. */
+async function accessControl() {
+  const admin = (...args: string[]) => {
+    const r = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', 'src/admin.ts', ...args], { env: { ...process.env, ...DB }, encoding: 'utf8' });
+    return r.status === 0 ? JSON.parse(r.stdout) : null;
+  };
+  const status = async (key: string) => (await fetch(`${BASE}/mcp`, { method: 'POST', headers: { authorization: `Bearer ${key}` }, body: '{' })).status;
+  const REFUSED = '這組碼不對';
+
+  // Rekey, from its own process while the server runs: everything that opened the account before is dead.
+  const one = await login('Rhea'), pass = lastPass!, two = await login({ link_code: pass });
+  const call = await mcp(one);
+  const { link_code } = (await call('connect_another_agent')).data, link = (await call('new_invite_link')).data.invite_url;
+  assert.deepEqual([await status(one), await status(two), (await fetch(link)).status], [400, 400, 200], 'all of it works before');
+  const { user_id, api_key } = admin('rekey', 'Rhea');
+  assert.deepEqual([await status(one), await status(two), await status(api_key)], [401, 401, 400], 'only the new key works');
+  assert.equal(await login({ link_code: pass }), REFUSED, 'the old 通行碼');
+  assert.equal(await login({ link_code }), REFUSED, 'a pending link code');
+  assert.equal((await fetch(link)).status, 404, 'an unused invite link');
+  assert.equal((await (await mcp(api_key))('list_my_agents')).data.agents.length, 1);
+  assert.match(await login({ link_code: admin('link-code', 'Rhea').link_code }), /^hc_/, 'the operator can let the owner back in');
+  await login('Rhea');
+  assert.equal(admin('rekey', 'Rhea'), null, 'two accounts with one nickname: neither is touched');
+  assert.equal(await status(api_key), 400);
+  assert.equal(admin('rekey', user_id).user_id, user_id, 'the id is never ambiguous');
+
+  // Disconnecting an Agent also kills what it could have made to get back in.
+  const keep = await login('Quinn'), callK = await mcp(keep);
+  const gone = await login({ link_code: lastPass! }), callG = await mcp(gone);
+  const code = (await callG('connect_another_agent')).data.link_code, url = (await callG('new_invite_link')).data.invite_url;
+  await callK('disconnect_agent', { agent_id: createHash('sha256').update(gone).digest('hex').slice(0, 16) });
+  assert.equal(await login({ link_code: code }), REFUSED);
+  assert.equal((await fetch(url)).status, 404);
+
+  await login('Max');
+  const max = lastPass!;
+  for (let i = 2; i <= 10; i++) assert.match(await login({ link_code: max }), /^hc_/, `Agent ${i}`);
+  assert.equal(await login({ link_code: max }), undefined, 'no token for an 11th Agent');
+}
+
+/** Requests no real client sends: refused, and the server is still there afterwards. */
+async function badRequests() {
+  const headers = { authorization: `Bearer ${await login('Zed')}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' };
+  const post = (body: string) => fetch(`${BASE}/mcp`, { method: 'POST', headers, body });
+  const batch = (n: number) => post(JSON.stringify(Array.from({ length: n }, (_, id) => ({ jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'get_my_settings', arguments: {} } }))));
+  assert.equal((await (await batch(2)).json()).length, 2, 'a batch runs every call in it');
+  assert.equal((await batch(61)).status, 429, 'and each one counts toward the 60 a minute');
+
+  const other = { ...headers, authorization: `Bearer ${await login('Zoe')}` };
+  assert.equal((await fetch(`${BASE}/mcp`, { headers: other })).status, 405, 'no stream to hold open');
+  const send = async (body: string) => (await fetch(`${BASE}/mcp`, { method: 'POST', headers: other, body })).status;
+  assert.equal(await send('{'), 400);
+  assert.equal(await send(JSON.stringify('x'.repeat(1_100_000))), 413);
+  const raw = await new Promise<string>((ok) => {
+    const s = connect(PORT, 'localhost', () => s.write('GET // HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n'));
+    s.once('data', (d) => { ok(String(d)); s.destroy(); });
+  });
+  assert.match(raw, /^HTTP\/1\.1 400/);
+  assert.equal((await fetch(`${BASE}/healthz`)).status, 200, 'still up');
 }
 
 /** Google and Facebook login on a server of its own, against a fake of both whose code is the account number it answers with. */
@@ -325,7 +389,7 @@ try {
   assert.equal((await callB('remove_wish', { wish_id: direct.data.wish.wish_id })).error, null);
   // Messages between friends' Agents: relayed as text, friends only, no links or control characters.
   assert.equal((await callB('send_message', { person_id: alanId, text: '週五帶桌遊？\n我帶卡坦' })).error, null);
-  assert.ok((await callA('get_updates')).data.updates.some((x: any) => x.kind === 'message' && x.from === 'Bella' && x.text.includes('卡坦')));
+  assert.ok((await callA('get_updates')).data.updates.some((x: any) => x.kind === 'message' && x.from === 'Bella' && x.text.includes('卡坦') && x.sent_at.endsWith('+08:00')), 'sent_at spells out Taipei time');
   const bellaId = (await callA('get_my_circles')).data.friends.find((f: any) => f.name === 'Bella').person_id;
   assert.equal((await callA('get_messages', { person_id: bellaId })).data.messages.length, 1);
   for (const text of ['a\u0007b', 'x'.repeat(501)]) {
@@ -528,6 +592,7 @@ try {
   assert.equal((await callL('get_updates')).data.about_this_agent, undefined, 'the user is asked once');
   assert.deepEqual((await callL('get_my_circles')).data.next_steps, [], 'setup is left to the primary Agent');
   assert.ok((await callP('get_updates')).data.updates.some((x: any) => x.kind === 'agent_added' && !x.already_shown), 'the user hears about a new Agent, in case it was not them');
+  assert.ok((await callP('get_updates')).data.updates.every((x: any) => x.already_shown), 'and only once: a fresh conversation does not announce it again');
   // Only the primary Agent reports the calendar, and an empty one has to be meant.
   const clear = { checked_through: today, busy: [] };
   assert.match((await callL('report_calendar', { ...clear, nothing_on: true })).error!, /only the primary Agent/);
@@ -558,6 +623,8 @@ try {
   assert.match(consent, /開新帳號[\s\S]*回到我的帳號/);
   assert.match(joinPage, /已經接過 Pal-Bridge[\s\S]*通行碼/);
 
+  await accessControl();
+  await badRequests();
   await socialLogin();
 
   // At most 60 calls a minute per account (121 calls: at least 61 land in one minute).

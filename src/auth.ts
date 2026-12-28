@@ -12,8 +12,8 @@ export type User = { id: string; display_name: string; opener: Opener; primary: 
 
 db.exec('CREATE TABLE IF NOT EXISTS tokens (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)');
 
-// One row per connected Agent. told: the role it was last told it has (roleNote in tools.ts). since: how far the user's
-// updates had been fetched when it became primary.
+// One row per connected Agent. told: the role it was last told it has (roleNote in tools.ts). since: unused,
+// the shown table (db.ts) replaced it.
 if (!cols('tokens').includes('told')) {
   db.exec(`ALTER TABLE tokens ADD COLUMN name TEXT; ALTER TABLE tokens ADD COLUMN last_polled_at TEXT;
     ALTER TABLE tokens ADD COLUMN since TEXT; ALTER TABLE tokens ADD COLUMN told TEXT; UPDATE tokens SET told = 'primary'`);
@@ -86,7 +86,6 @@ export function agentsOf(user: User) {
 }
 
 function makePrimary(userId: string, tokenHash: string) {
-  db.prepare('UPDATE tokens SET since = (SELECT last_polled_at FROM users WHERE id = ?) WHERE token_hash = ?').run(userId, tokenHash);
   db.prepare('UPDATE users SET primary_hash = ? WHERE id = ?').run(tokenHash, userId);
 }
 /** The wake webhook starts the primary Agent, so it goes when another one takes over. */

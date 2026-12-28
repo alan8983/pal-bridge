@@ -2,6 +2,9 @@
 # Deploy committed HEAD to the Oracle VM (Alpha): sh deploy/deploy.sh
 # Config lives on the VM only, in ~/pal-bridge-data/env (see deploy/alpha.env for the template).
 set -e
+[ -z "$(git status --porcelain)" ] || { echo "uncommitted changes: only HEAD is deployed, so commit or stash them first"; exit 1; }
+npm run typecheck
+npm test
 git archive --format=tar HEAD | ssh oci 'set -e
 mkdir -p ~/pal-bridge ~/pal-bridge-data ~/.config/systemd/user
 cd ~/pal-bridge && tar -x
