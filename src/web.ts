@@ -93,6 +93,12 @@ const tile = (a: AgentTile, on: boolean) => {
   const [x, y, fill, points] = a.shape;
   return `<label><input type="radio" name="agent" autocomplete="off" value="${a.key}" aria-label="${a.name === '別的' ? '別的 Agent' : a.name}"${on ? ' checked' : ''}><svg viewBox="${x} ${y} 160 132" aria-hidden="true"><polygon points="${points}" transform="translate(7 7)" fill="url(#tile-dots)"/><polygon points="${points}" fill="${fill}"/><text x="${x + 80}" y="${y + 73}">${a.name}</text></svg></label>`;
 };
+const miniTile = (key: string) => {
+  const [x, y, fill, points] = AGENTS.find((a) => a.key === key)!.shape;
+  const { name } = AGENTS.find((a) => a.key === key)!;
+  return `<svg class="cut" viewBox="${x} ${y} 160 132" aria-hidden="true"><polygon points="${points}" transform="translate(7 7)" fill="url(#tile-dots)"/><polygon points="${points}" fill="${fill}"/><text x="${x + 80}" y="${y + 75}">${name}</text></svg>`;
+};
+const GOOGLE = icon('<path fill="#4285F4" d="M22.5 12.2c0-.8-.1-1.5-.2-2.2H12v4.3h5.9a5 5 0 0 1-2.2 3.3v2.8h3.6c2.1-2 3.2-4.8 3.2-8.2z"/><path fill="#34A853" d="M12 23c3 0 5.5-1 7.3-2.6l-3.6-2.8a6.7 6.7 0 0 1-10-3.5H2v2.9A11 11 0 0 0 12 23z"/><path fill="#FBBC05" d="M5.7 14.1a6.6 6.6 0 0 1 0-4.2V7H2a11 11 0 0 0 0 10z"/><path fill="#EA4335" d="M12 5.4c1.6 0 3.1.6 4.2 1.6l3.2-3.2A11 11 0 0 0 2 7l3.7 2.9A6.6 6.6 0 0 1 12 5.4z"/>');
 
 /**
  * The bubble that points at the next thing to press: the tiles, then each step with a data-tip, in order. A copy moves it on, or its own button (data-next).
@@ -174,6 +180,9 @@ const LANDING = Object.entries({
   SAME_ACCOUNT: `授權時${sameLogin}就好。`,
   ARCH,
   AGENTS: picker(null),
+  MUSE: miniTile('muse'),
+  CLAUDE: miniTile('claude'),
+  GOOGLE,
 }).reduce((html, [key, value]) => html.replaceAll(`{{${key}}}`, () => value), read('./landing.html'));
 
 /** Returns true if the request was a web route. */

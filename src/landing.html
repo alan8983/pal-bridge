@@ -117,6 +117,49 @@ p{max-width:34em}
 .facts li{display:flex;align-items:center;gap:14px;padding:12px 0;border-top:1px solid var(--line);font-weight:700}
 .facts .ico{fill:var(--accent)}.facts .no .ico{fill:var(--gold)}
 @media (min-width:900px){.facts{display:grid;grid-template-columns:1fr 1fr;column-gap:calc(100%/10)}}
+
+/* Two ways to add another Agent to the same account: Google login vs link code */
+.mine h2{margin-bottom:clamp(18px,min(3vw,3.8svh),44px)}
+.ways{display:grid;gap:28px;margin-bottom:clamp(18px,2.8svh,34px)}
+.way{border-top:4px solid var(--fg);padding-top:clamp(10px,1.6svh,18px);display:grid;grid-template-rows:auto 1fr auto;gap:clamp(10px,1.7svh,18px);min-width:0}
+.way.oauth{border-top-color:var(--accent)}
+.way-h{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap}
+.way-h h3{display:flex;align-items:center;gap:10px;margin:0;font-size:clamp(1.15rem,1.45vw,1.4rem);line-height:1.25}
+.way-h .ico{width:26px;height:26px;fill:var(--accent)}
+.way-who{padding:3px 10px;border:2px solid var(--line);background:var(--soft);font-size:14px;font-weight:700;line-height:1.35;white-space:nowrap}
+.stage{display:grid;grid-template-columns:minmax(0,1fr);gap:clamp(8px,1.4svh,14px);align-content:start}
+.step,.drop{display:grid;grid-template-columns:68px minmax(0,1fr);align-items:center;gap:12px;min-width:0}
+.agent-tag{display:grid;justify-items:center;gap:2px;font-size:13px;font-weight:700;line-height:1.2;color:var(--fg)}
+.cut{display:block;width:68px;height:auto;overflow:visible}
+.cut text{font:900 28px var(--text,system-ui,sans-serif);fill:var(--ink);text-anchor:middle}
+.step.skip .agent-tag{opacity:.48;filter:grayscale(.45)}
+.skip-box{border:2px dashed var(--line);padding:12px 14px;color:var(--muted);font-weight:700;font-size:15px;line-height:1.35;margin-right:6px}
+.relay{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-left:6px;min-width:0}
+.bub{position:relative;background:var(--cobalt);color:#fff;font-weight:700;font-size:15px;line-height:1.35;padding:7px 12px;white-space:nowrap}
+.bub::before{content:"";position:absolute;right:100%;top:50%;margin-top:-6px;border:solid transparent;border-width:6px 8px 6px 0;border-right-color:var(--cobalt)}
+.got{display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+.arr{color:var(--accent);font-weight:900;font-size:18px;line-height:1}
+.code-tag{font:900 15px/1.35 ui-monospace,Consolas,monospace;letter-spacing:.04em;background:var(--fg);color:var(--bg);padding:7px 11px;white-space:nowrap}
+.drop{height:clamp(18px,2.4svh,26px)}
+.drop svg{grid-column:2;width:24px;height:100%;margin-left:52px;stroke:var(--accent);fill:var(--accent)}
+.auth{--dots:radial-gradient(circle,var(--dot) 1.7px,transparent 2.1px) 0 0/8px 8px,radial-gradient(circle,var(--dot) 1.7px,transparent 2.1px) 4px 4px/8px 8px;position:relative;z-index:0;border:2px solid var(--accent);background:var(--box);padding:10px 12px;margin:0 6px 6px 0;min-width:0}
+.auth::before{content:"";position:absolute;z-index:-1;inset:0;background:var(--box)}
+.auth::after{content:"";position:absolute;z-index:-2;inset:6px -6px -6px 6px;background:var(--dots)}
+.auth-row{display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px;line-height:1.35;color:var(--fg)}
+.auth-row .ico{width:20px;height:20px;fill:var(--accent)}
+.auth-row .go{margin-left:auto;color:var(--accent);font-weight:900}
+.auth-in{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px}
+.auth-in code{flex:1 1 110px;font:700 15px/1.35 ui-monospace,Consolas,monospace;letter-spacing:.04em;padding:5px 9px;border:1.5px solid var(--fg);background:var(--bg);color:var(--fg)}
+.auth-in b{background:var(--cobalt);color:#fff;font-size:14px;font-weight:700;line-height:1.35;padding:6px 11px;white-space:nowrap}
+.mine .tip{margin:8px 0 0;padding:13px 14px 6px;font-size:14px;line-height:1.35;animation:none;--cut:polygon(0 9px,20px 8px,32px 0,44px 8px,100% 7px,calc(100% - 4px) 100%,4px calc(100% - 3px))}
+.mine .tip::after{transform:translate(5px,5px)}
+.way-pts{list-style:none;margin:0;padding:0;display:grid;gap:clamp(4px,.8svh,8px)}
+.way-pts li{display:flex;align-items:center;gap:10px;font-weight:700;font-size:15px;line-height:1.4}
+.way-pts .ico{width:20px;height:20px;fill:var(--accent)}
+.way-pts .warn .ico{fill:var(--stop,var(--red))}
+.mine .facts li{text-wrap:pretty}.mine .facts li>span span{display:inline-block}
+@media (min-width:900px){.ways{grid-template-columns:1fr 1fr;column-gap:calc(100%/10)}.stage{grid-template-rows:auto clamp(18px,2.4svh,26px) auto;gap:0}.stage .step:last-child{grid-row:3}.drop svg{margin-left:222px}.mine .facts li{padding:clamp(8px,1.3svh,12px) 0}}
+@media (max-width:480px){.step,.drop{grid-template-columns:56px minmax(0,1fr);gap:10px}.cut{width:56px}.auth-row,.bub,.skip-box,.way-pts li{font-size:14px}.code-tag,.auth-in code{font-size:14px}.drop svg{margin-left:50px}}
 @media (prefers-reduced-motion:reduce){html{scroll-snap-type:none}.wire i{animation:none}#features{transition:none}}
 
 /* From the top, so that nothing moves when the steps open */
@@ -169,6 +212,60 @@ footer nav{display:flex;flex-wrap:wrap;gap:8px 24px}
     <div class="kind"><div><b><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2h9v6h6v14H5zM16 2l4 4h-4z"/></svg>Bob 傳檔案</b><fieldset class="pick" aria-label="檔案"><label><input type="radio" name="file" value="always">都收</label><label><input type="radio" name="file" value="ask">先問我</label><label><input type="radio" name="file" value="never" checked>都不收</label></fieldset></div>
       <p class="always"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 20L1 12l3-3 5 5L20 3l3 3z"/></svg>直接收到</p><p class="ask1"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h18v14h-9l-5 5v-5H3z"/></svg>Bob 傳來一個檔案，要收嗎？<span>收</span><span>不收</span></p><p class="never"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2l7 7 7-7 3 3-7 7 7 7-3 3-7-7-7 7-3-3 7-7-7-7z"/></svg>退回給 Bob</p></div>
   </div></div>
+  </article>
+
+  <input type="radio" name="feature" id="f-mine"><label for="f-mine">多個 Agent</label>
+  <article class="mine">
+  <h2><span>同一個帳號，</span><span>兩種連接方式<i>。</i></span></h2>
+  <div class="ways">
+    <div class="way oauth">
+      <div class="way-h"><h3>{{GOOGLE}}用 Google 帳號</h3><span class="way-who">有綁 Google</span></div>
+      <div class="stage">
+        <div class="step skip">
+          <div class="agent-tag">{{MUSE}}<span>已接上</span></div>
+          <div class="skip-box">不用開原本的 Agent</div>
+        </div>
+        <div class="step">
+          <div class="agent-tag">{{CLAUDE}}<span>新 Agent</span></div>
+          <div>
+            <div class="auth"><div class="auth-row">{{GOOGLE}}<span>同意，用 Google 帳號連接</span><span class="go" aria-hidden="true">→</span></div></div>
+            <div class="tip">選同一個 Google 帳號</div>
+          </div>
+        </div>
+      </div>
+      <ul class="way-pts">
+        <li><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 20L1 12l3-3 5 5L20 3l3 3z"/></svg><span>不用連接碼，隨時都能接</span></li>
+        <li><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 20L1 12l3-3 5 5L20 3l3 3z"/></svg><span>登入完直接進同一個帳號</span></li>
+      </ul>
+    </div>
+    <div class="way code">
+      <div class="way-h"><h3><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M7 6a6 6 0 1 0 5.7 8H16v4h4v-4h3v-4H12.7A6 6 0 0 0 7 6zm0 4a2 2 0 1 1 0 4 2 2 0 0 1 0-4z"/></svg>用連接碼</h3><span class="way-who">只用暱稱開帳號</span></div>
+      <div class="stage">
+        <div class="step">
+          <div class="agent-tag">{{MUSE}}<span>已接上</span></div>
+          <div class="relay"><span class="bub">我要接另一個 Agent</span><span class="got"><span class="arr" aria-hidden="true">→</span><span class="code-tag">K7M2-9P4Q</span></span></div>
+        </div>
+        <div class="drop" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 0V16" stroke-width="3.5" fill="none"/><path d="M5 13L12 22L19 13Z" stroke="none"/></svg></div>
+        <div class="step">
+          <div class="agent-tag">{{CLAUDE}}<span>新 Agent</span></div>
+          <div class="auth">
+            <div class="auth-row"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M7 6a6 6 0 1 0 5.7 8H16v4h4v-4h3v-4H12.7A6 6 0 0 0 7 6zm0 4a2 2 0 1 1 0 4 2 2 0 0 1 0-4z"/></svg><span>回到我的帳號，填通行碼</span></div>
+            <div class="auth-in"><code>K7M2-9P4Q</code><b>同意並連接</b></div>
+          </div>
+        </div>
+      </div>
+      <ul class="way-pts">
+        <li><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M12 1a11 11 0 1 0 0 22 11 11 0 0 0 0-22zm-1.5 5h3v5.5l4 2.5-1.5 2.5-5.5-3.5z"/></svg><span>10 分鐘內有效，只能用一次</span></li>
+        <li class="warn"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2l7 7 7-7 3 3-7 7 7 7-3 3-7-7-7 7-3-3 7-7-7-7z"/></svg><span>不要給別人，能進你的帳號</span></li>
+      </ul>
+    </div>
+  </div>
+  <ul class="facts">
+    <li><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="5"/><path d="M2 23a10 9 0 0 1 20 0z"/></svg><span>朋友只看得到你，看不到接了幾個 Agent</span></li>
+    <li><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7v5l-2 3h18l-2-3V9a7 7 0 0 0-7-7zm-3 17a3 3 0 0 0 6 0z"/></svg><span><span>只有一個主要 Agent 主動通知，</span><span>其他問了才動</span></span></li>
+    <li><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M6 10V7a6 6 0 0 1 12 0v3h2v12H4V10zm3 0h6V7a3 3 0 0 0-6 0z"/></svg><span>後來接的 Agent 看不到以前的訊息</span></li>
+    <li><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M7 6a6 6 0 1 0 5.7 8H16v4h4v-4h3v-4H12.7A6 6 0 0 0 7 6zm0 4a2 2 0 1 1 0 4 2 2 0 0 1 0-4z"/></svg><span>每個 Agent 都能單獨中斷</span></li>
+  </ul>
   </article>
 
   <input type="radio" name="feature" id="f-flow" data-ground="ink"><label for="f-flow">資安與隱私</label>
