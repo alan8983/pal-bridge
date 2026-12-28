@@ -588,6 +588,8 @@ try {
   assert.equal(await login({ link_code }), '這組碼不對', 'a link code works once');
   const second = (await callL('get_updates')).data;
   assert.equal(second.primary_agent, false);
+  assert.deepEqual(second.updates, [], 'nothing to announce for an Agent that is not the primary one');
+  assert.ok(second.updates_for_primary_agent.length, 'but there when the user asks');
   assert.match(second.about_this_agent, /Ask the user once/);
   assert.equal((await callL('get_updates')).data.about_this_agent, undefined, 'the user is asked once');
   assert.deepEqual((await callL('get_my_circles')).data.next_steps, [], 'setup is left to the primary Agent');
@@ -622,6 +624,7 @@ try {
   assert.equal(swapped.primary_agent, true);
   assert.ok(swapped.updates.length && swapped.updates.every((x: any) => x.already_shown), 'what the Agent before told is not announced again');
   const stopped = (await callP('get_updates')).data;
+  assert.deepEqual(stopped.updates, [], 'its old scheduled task finds nothing to announce');
   assert.match(stopped.about_this_agent, /Delete or pause[\s\S]*Do not ask the user/);
   assert.ok((await callP('report_calendar', { ...clear, nothing_on: true })).error, 'the old primary can no longer overwrite the calendar');
   // Disconnecting: at once, never itself, and the one left becomes primary.
