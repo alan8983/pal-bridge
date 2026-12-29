@@ -244,6 +244,11 @@ async function onboardingSteps() {
   // O4.3: once Ben has written to Ann, the hello step is gone.
   assert.equal((await callB('send_message', { person_id: ann.person_id, text: '嗨' })).error, null);
   for (const tool of ['get_my_circles', 'get_my_settings']) assert.doesNotMatch((await callB(tool)).data.next_steps.join(' '), /send_message/, `O4.3: ${tool}`);
+  // Erasing the messages does not bring the hello back, and neither does an invite into a circle from someone already a friend.
+  assert.ok((await callB('delete_messages', { person_id: ann.person_id })).data.deleted > 0);
+  const circle = (await callA('create_circle', { name: 'O4圈' })).data.circle_id;
+  assert.equal((await callB('join_circle', { invite: (await callA('new_invite_link', { circle_id: circle })).data.invite_url })).error, null);
+  assert.doesNotMatch((await callB('get_my_circles')).data.next_steps.join(' '), /send_message/, 'O4.3: the hello is asked once per new friend');
   // O4 regression: send_message is marked as leaving the user's side.
   const c = new Client({ name: 't', version: '0' });
   await c.connect(new StreamableHTTPClientTransport(new URL(`${BASE}/mcp`), { requestInit: { headers: { authorization: `Bearer ${keyA}` } } }));

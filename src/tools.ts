@@ -104,12 +104,8 @@ function planSteps({ id: userId, primary }: User): string[] {
 function nextSteps(user: User): string[] {
   const userId = user.id;
   if (!user.primary) return []; // the primary Agent does the setup, so nobody is asked twice
-  // A hello to whoever invited the user, until the user has written to them. By the inviter's friend_joined event, kept
-  // as long as a message is (messageDays), so a sent hello cannot expire before the step does.
-  const inviters = db.prepare(`SELECT DISTINCT e.user_id AS id FROM events e JOIN friends f ON f.user_id = ? AND f.friend_id = e.user_id
-    WHERE e.kind = 'friend_joined' AND e.other_id = ? AND e.created_at > ?
-      AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.from_id = ? AND m.to_id = e.user_id)`)
-    .all(userId, userId, new Date(Date.now() - config.messageDays * 86400e3).toISOString(), userId) as { id: string }[];
+  // A hello to whoever invited the user, until the user has written to them or messageDays have passed (friends.hello_until).
+  const inviters = db.prepare('SELECT friend_id AS id FROM friends WHERE user_id = ? AND hello_until > ?').all(userId, new Date().toISOString()) as { id: string }[];
   const steps = inviters.map((i) => `Ask the user whether to send "${nameOf(i.id)}" (person_id ${i.id}), who invited them, a short hello with send_message, e.g. "嗨，我接上 Pal-Bridge 了". Show the exact words and send only after the user says yes; if they say no, drop it.`);
   if (!has('SELECT 1 FROM friends WHERE user_id = ?', userId)) {
     steps.push('Ask which friend the user wants to connect with first. Make that friend a link with new_invite_link and give it to the user to send themselves: you never message anyone for them. That is the only thing to ask now: their free times, places and wishes wait until they want to make a plan.', schedules(userId));

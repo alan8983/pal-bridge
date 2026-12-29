@@ -122,6 +122,7 @@ export function joinCircle(userId: string, token: string, now: number): { invite
     const fresh = !areFriends(userId, c.owner_id);
     if (fresh) {
       befriend(userId, c.owner_id);
+      db.prepare('UPDATE friends SET hello_until = ? WHERE user_id = ? AND friend_id = ?').run(iso(now + config.messageDays * 24 * H), userId, c.owner_id);
       addEvent(userId, 'friend_added', now, { other_id: c.owner_id });
     }
     const landed = c.circle_id && db.prepare('INSERT OR IGNORE INTO memberships (circle_id, user_id) VALUES (?, ?)').run(c.circle_id, userId).changes;
@@ -201,6 +202,7 @@ export function sendMessage(from: string, to: string, text: string, now: number,
     .run(id, from, to, box.text, box.keys, kinds.join(','), state, iso(now));
   sends.set(from, [...win, now]);
   if (db.prepare('UPDATE users SET sent_first = 1 WHERE id = ? AND sent_first = 0').run(from).changes) countStep('first_message_sent');
+  db.prepare('UPDATE friends SET hello_until = NULL WHERE user_id = ? AND friend_id = ?').run(from, to);
   wake(to, now);
   return { message_id: id, ...(state === 'held' && { waiting_for_ok: true as const }) };
 }

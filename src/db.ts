@@ -228,6 +228,9 @@ for (const [table, col, def] of [
   ['users', 'sent_first', 'INTEGER NOT NULL DEFAULT 0'], // counted in funnel first_message_sent; a flag, since delete_messages erases the rows
   // JSON copy of the plan a 'cancelled' event is about, when its proposal and wish rows were deleted (engine.ts deleteAccount).
   ['events', 'gone', 'TEXT'],
+  // Set on the joiner's side when an invite makes two people friends, cleared by the joiner's first message to that friend:
+  // until then (and at most messageDays) next_steps suggests a hello. A column, since delete_messages erases the rows.
+  ['friends', 'hello_until', 'TEXT'],
 ]) {
   if (!cols(table).includes(col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
 }
