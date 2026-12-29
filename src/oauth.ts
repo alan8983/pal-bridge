@@ -245,19 +245,21 @@ button.pick::after{content:"→";margin-left:auto}
 .picks:has([open])>.tip{display:none}.picks>.tip{margin-bottom:10px}.pick form .tip{margin:-8px 0 16px}
 .pass .say{font:700 clamp(1.15rem,5.6vw,1.7rem)/1.4 ui-monospace,Consolas,monospace;text-align:center;white-space:nowrap}</style>`;
 
-/** The consent page. login: Google or Facebook still has to say who this is, unless the user goes on without one. known: the account this browser used. invite: the one it tells about. */
-function askPage(res: ServerResponse, p: URLSearchParams, agent: Agent, o: { login: boolean; known?: Known; bad?: 'name' | 'code'; invite?: string }) {
+/** The consent page. login: Google or Facebook still has to say who this is, unless the user goes on without one. known: the account this browser used. invite: the one it tells about.
+ * via: back from Google or Facebook with an account we have not seen: the page says so and asks only who this is, or it looks like the page before and the user is stuck. */
+function askPage(res: ServerResponse, p: URLSearchParams, agent: Agent, o: { login: boolean; known?: Known; bad?: 'name' | 'code'; invite?: string; via?: Provider }) {
   const form = (inner: string, path = 'authorize') => `<form method="post" action="${esc(config.publicUrl)}/oauth/${path}">${
     [...theirs(p), ...(o.invite ? [['invite', o.invite]] : [])].map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`).join('')}${inner}</form>`;
   // Marks a choice to go without a login, so a nickname sent after the login ran out never quietly makes an account without it.
   const nologin = o.login ? '<input type="hidden" name="nologin" value="1">' : '';
   const row = (ico: string, text: string) => `<button class="pick">${ico}${text}</button>`;
-  const box = (ico: string, title: string, bad: string | false, inner: string) => `<details name="who" class="pick"${bad ? ' open' : ''}><summary>${ico}${title}</summary>
+  const box = (ico: string, title: string, bad: string | false, inner: string, open = false) => `<details name="who" class="pick"${bad || open ? ' open' : ''}><summary>${ico}${title}</summary>
 ${bad ? `<p role="alert"><strong>${bad}</strong></p>` : ''}${form(inner)}</details>`;
   const tip = (text: string) => `<div class="tip">${text}</div>`; // points up at the row before it, gone once a row is open
+  const via = o.via && LOGINS.find((l) => l.id === o.via)?.name;
   const first = tip('第一次來，按這個'); // at Google when it is on (no 通行碼 to keep), else at the nickname
   page(res, 200, '連接 Pal-Bridge', `${STYLE}
-<h1>讓 ${esc(agent.name)} 替你跟朋友傳訊息？</h1>${o.invite ?'\n<p>同意後，也會和邀請你的朋友成為好友。</p>' : ''}
+<h1>${via ? `${via} 登入好了，朋友怎麼叫你？` : `讓 ${esc(agent.name)} 替你跟朋友傳訊息？`}</h1>${o.invite ?'\n<p>同意後，也會和邀請你的朋友成為好友。</p>' : ''}
 <div class="bridge"><div class="me">${icon('<path d="M4 3h16v13H11l-5 5v-5H4z"/>')}<b>${esc(agent.name)}<br>${esc(agent.host)}</b></div>
 <svg class="arch" viewBox="0 0 120 50" role="img" aria-label="經過 Pal-Bridge"><path d="M4 46Q60 -30 116 46M0 46H120" fill="none" stroke="var(--accent)" stroke-width="5"/><circle cx="60" cy="8" r="7" fill="var(--red)"/></svg>
 <div class="pal">${PERSON}<b>你的朋友<br>&nbsp;</b></div></div>
@@ -265,9 +267,9 @@ ${bad ? `<p role="alert"><strong>${bad}</strong></p>` : ''}${form(inner)}</detai
 ${o.login ? LOGINS.map((l, i) => form(row(LOGO[l.id], `同意，用 ${l.name} 帳號連接`), l.id) + (i || o.known ? '' : first)).join('\n') : ''}
 ${o.known ? form(`<input type="hidden" name="reuse" value="1">${nologin}${row(PERSON, `同意，繼續用「${esc(o.known.display_name)}」`)}`) + tip('你來過，按這個') : ''}
 ${box(PERSON, '開新帳號，只要暱稱', o.bad === 'name' && '暱稱要 1～20 個字、一行、不能有網址。', `<p><input name="name" required maxlength="20" placeholder="朋友怎麼叫你" aria-label="暱稱" autocomplete="nickname"></p>${tip('填好，再按同意')}${nologin}
-<p><button class="btn">同意並連接</button></p>`)}
+<p><button class="btn">同意並連接</button></p>`, !!via && o.bad !== 'code')}
 ${o.known || o.login ? '' : first}
-${box(KEY, '回到我的帳號，填通行碼', o.bad === 'code' && '這組碼不對，或已經失效。跟已經接上的 Agent 說「我要接另一個 Agent」，就會拿到新的。', `<p><input name="link_code" required maxlength="30" placeholder="通行碼或連接碼" aria-label="通行碼或連接碼" autocomplete="off" autocapitalize="characters"></p>
+${box(KEY, via ? '我已經有帳號，填通行碼' : '回到我的帳號，填通行碼', o.bad === 'code' && '這組碼不對，或已經失效。跟已經接上的 Agent 說「我要接另一個 Agent」，就會拿到新的。', `<p><input name="link_code" required maxlength="30" placeholder="通行碼或連接碼" aria-label="通行碼或連接碼" autocomplete="off" autocapitalize="characters"></p>
 <p><button class="btn">同意並連接</button></p>`)}
 </div>
 <p><a href="${esc(config.publicUrl)}/privacy">隱私權政策</a>　<a href="${esc(config.publicUrl)}/terms">服務條款</a></p>`);
@@ -369,7 +371,7 @@ export async function handleOAuth(req: IncomingMessage, res: ServerResponse, url
     }
     if (!userId) {
       if (!post) countStep('consent_shown');
-      askPage(res, p, ask.agent, { login: loginOn && !login, known, bad: linkCode ? 'code' : post && p.has('name') ? 'name' : undefined, invite: invited(req, known) });
+      askPage(res, p, ask.agent, { login: loginOn && !login, known, bad: linkCode ? 'code' : post && p.has('name') ? 'name' : undefined, invite: invited(req, known), via: login ? pending!.provider : undefined });
       return true;
     }
     if (login) db.prepare('DELETE FROM oauth_logins WHERE id = ?').run(pending!.id);
@@ -403,7 +405,7 @@ export async function handleOAuth(req: IncomingMessage, res: ServerResponse, url
     }
     db.prepare('UPDATE oauth_logins SET sub = ? WHERE id = ?').run(sub, login.id);
     const known = browserUser(req), offer = known?.has_login ? undefined : known;
-    askPage(res, p, ask.agent, { login: false, known: offer, invite: invited(req, offer) });
+    askPage(res, p, ask.agent, { login: false, known: offer, invite: invited(req, offer), via: provider });
     return true;
   }
 

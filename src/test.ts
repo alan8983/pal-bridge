@@ -795,7 +795,11 @@ async function socialLogin() {
 
     // New here: nickname once, then the same Google login in any browser is the same account.
     const first = await viaGoogle('g-1');
-    assert.match(await first.res.text(), /開新帳號/);
+    const asked = await first.res.text();
+    assert.match(asked, /開新帳號/);
+    // Back from Google the page says the login worked and opens the nickname box: it must not look like the page before.
+    assert.ok(/<h1>Google 登入好了/.test(asked) && /<details name="who" class="pick" open><summary>.*開新帳號/.test(asked) && /我已經有帳號，填通行碼/.test(asked) && !/用 Google 帳號連接/.test(asked), 'after Google: says so, asks the nickname');
+    assert.doesNotMatch(await (await fetch(`${base}/oauth/authorize?${new URLSearchParams(params)}`)).text(), /登入好了/, 'before Google: the ordinary page');
     assert.equal((await fetch(first.back, { redirect: 'manual' })).status, 400, 'another browser cannot finish this login');
     const gina = await post('/oauth/authorize', { name: 'Gina' }, first.jar);
     assert.equal(gina.pass, undefined, 'Google is the way back in, so no 通行碼');
