@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#efe9dc" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#16224a" media="(prefers-color-scheme:dark)">
 <title>Pal-Bridge：你用你的 Agent，朋友用朋友的</title>
 <meta name="description" content="Pal-Bridge 把不同人的 AI Agent 接起來。互相傳訊息，每位好友能傳什麼由你決定。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -14,14 +15,13 @@
 @media (min-width:900px){:root{--gut:calc(100%/12)}}
 main{max-width:none;padding:0}
 /* Twelve columns, left visible; the content starts on the second line */
-@media (min-width:900px){.grid{background-image:repeating-linear-gradient(90deg,transparent 0 calc(100%/12 - 1px),var(--rule) calc(100%/12 - 1px) calc(100%/12)),var(--grain)}}
 .wrap{padding:0 var(--gut)}
 h1 i,h2 i{font-style:normal;color:var(--stop,var(--red))}
 h1{font-size:clamp(2.7rem,min(7.6vw,12svh),9rem);line-height:1.08;letter-spacing:-.045em;margin:0}
 h2{font-size:clamp(2.2rem,min(5.2vw,10svh),6rem);line-height:1.12;letter-spacing:-.04em;margin:0 0 clamp(24px,min(4vw,5svh),56px)}
 h3{font-size:1.15rem;font-weight:900;margin:0 0 8px}
-/* Every section fills the screen, and scrolling comes to rest on one. A section that needs more room (phones, open steps) just grows. */
-html{scroll-snap-type:y proximity}
+/* Every section fills the screen; one that needs more room (phones, open steps) just grows. On a big window scrolling comes to rest on one. */
+@media (min-width:900px){html{scroll-snap-type:y proximity}}
 @media (min-width:900px) and (min-height:700px){html{scroll-snap-type:y mandatory}}
 section,.last{min-height:100vh;min-height:100svh;scroll-snap-align:start}
 section{display:grid;grid-template-columns:minmax(0,1fr);align-content:center;padding:clamp(40px,7svh,96px) 0}
@@ -68,23 +68,23 @@ p{max-width:34em}
 
 @media (prefers-color-scheme:dark){:root{--stop:var(--gold)}}
 
-/* Features. To add one: another input + label + article in #features; nothing here changes.
-   data-ground gives the whole section the feature's own ground. */
-#features{align-content:stretch;transition:background-color .3s}
-.ft{display:flex;flex-wrap:wrap}
-.ft>input{position:absolute;opacity:0;pointer-events:none}
-.ft>label{padding:10px 0;margin:0 28px 0 0;font-weight:900;font-size:clamp(1.05rem,1.5vw,1.5rem);line-height:1.3;cursor:pointer;color:var(--muted);border-bottom:6px solid transparent}
-.ft>label:hover{color:var(--fg)}
-.ft>:checked+label{color:var(--fg);border-color:var(--stop,var(--red))}
-.ft>:focus-visible+label{outline:3px solid var(--accent);outline-offset:3px}
-.ft>article{order:1;flex:0 0 100%;min-width:0;display:none;padding-top:clamp(28px,5svh,64px)}
-.ft>:checked+label+article{display:block}
-/* On a wide screen all features share one cell, so changing between them moves nothing */
-@media (min-width:900px){#features .wrap{display:grid}.ft{display:grid;grid-template:auto 1fr/repeat(9,auto) minmax(0,1fr)}.ft>label{grid-row:1}
-.ft>article{display:block;grid-area:2/1/3/-1;align-self:center;visibility:hidden}.ft>:checked+label+article{visibility:visible}}
-#features:has([data-ground=gold]:checked){--fg:var(--ink);--muted:rgb(17 18 20/.72);--accent:var(--ink);--line:rgb(17 18 20/.35);--stop:var(--red);--rule:rgb(17 18 20/.12);background-color:var(--gold);color:var(--ink)}
-#features:has([data-ground=gold]:checked) .btn:hover{background:var(--ink);color:var(--gold)}
-#features:has([data-ground=ink]:checked){--fg:var(--paper);--muted:#b5b1a7;--accent:#9db1ff;--line:#4a4944;--stop:var(--gold);--rule:rgb(239 233 220/.09);background-color:var(--ink);color:var(--paper)}
+/* Features, side by side: swipe, or press a tab. To add one: a link in .tabs and an article in .track; nothing here changes.
+   data-ground gives a feature its own ground; the tabs take the ground of the one on show. */
+#features{display:flex;flex-direction:column;padding:0}
+.tabs,.track>article{background:var(--grain) var(--bg);color:var(--fg)}
+.tabs{position:sticky;top:0;z-index:2;display:flex;justify-content:space-between;gap:16px;overflow-x:auto;scrollbar-width:none;padding:8px var(--gut) 0;transition:background-color .3s}
+.tabs::-webkit-scrollbar,.track::-webkit-scrollbar{display:none}
+.tabs a{flex:none;padding:10px 0;font-weight:900;font-size:clamp(1rem,1.5vw,1.5rem);line-height:1.3;color:var(--muted);text-decoration:none;border-bottom:6px solid transparent;transition:color .2s,border-color .2s}
+.tabs a:hover,.tabs [aria-current]{color:var(--fg)}.tabs [aria-current]{border-color:var(--stop,var(--red))}
+.tabs a:focus-visible{outline-offset:-3px}
+.track{flex:1 0 var(--h,auto);display:flex;overflow:auto hidden;scroll-snap-type:x mandatory;scroll-behavior:smooth;overscroll-behavior-x:contain;scrollbar-width:none}
+.track>article{flex:0 0 100%;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);align-content:start;padding:24px var(--gut) 40px;scroll-snap-align:start;scroll-snap-stop:always;scroll-margin-top:54px}
+.track>article:not(.on){translate:0 var(--off,0)}
+@media (min-width:900px){.tabs{position:static;justify-content:start;gap:28px;padding-top:clamp(40px,7svh,96px)}
+.track{flex-basis:auto}.track>article{align-content:center;padding:clamp(28px,5svh,64px) var(--gut) clamp(40px,7svh,96px)}
+.grid,.tabs,.track>article{background-image:repeating-linear-gradient(90deg,transparent 0 calc(100%/12 - 1px),var(--rule) calc(100%/12 - 1px) calc(100%/12)),var(--grain)}}
+[data-ground=gold]{--bg:var(--gold);--fg:var(--ink);--muted:rgb(17 18 20/.72);--accent:var(--ink);--line:rgb(17 18 20/.35);--stop:var(--red);--rule:rgb(17 18 20/.12)}
+[data-ground=ink]{--bg:var(--ink);--fg:var(--paper);--muted:#b5b1a7;--accent:#9db1ff;--line:#4a4944;--stop:var(--gold);--rule:rgb(239 233 220/.09)}
 .big{margin:0;padding:0;list-style:none}
 .big li{display:flex;align-items:center;gap:16px;padding:clamp(18px,3svh,34px) 0;border-top:3px solid var(--fg);font-size:clamp(1.1rem,1.6vw,1.9rem);font-weight:700;line-height:1.5;text-wrap:pretty}
 .big .ico{width:1.7em;height:1.7em}
@@ -160,7 +160,7 @@ p{max-width:34em}
 .mine .facts li{text-wrap:pretty}.mine .facts li>span span{display:inline-block}
 @media (min-width:900px){.ways{grid-template-columns:1fr 1fr;column-gap:calc(100%/10)}.stage{grid-template-rows:auto clamp(18px,2.4svh,26px) auto;gap:0}.stage .step:last-child{grid-row:3}.drop svg{margin-left:222px}.mine .facts li{padding:clamp(8px,1.3svh,12px) 0}}
 @media (max-width:480px){.step,.drop{grid-template-columns:56px minmax(0,1fr);gap:10px}.cut{width:56px}.auth-row,.bub,.skip-box,.way-pts li{font-size:14px}.code-tag,.auth-in code{font-size:14px}.drop svg{margin-left:50px}}
-@media (prefers-reduced-motion:reduce){html{scroll-snap-type:none}.wire i{animation:none}#features{transition:none}}
+@media (prefers-reduced-motion:reduce){html{scroll-snap-type:none}.wire i{animation:none}.tabs,.tabs a{transition:none}.track{scroll-behavior:auto}}
 
 /* From the top, so that nothing moves when the steps open */
 #join{align-content:start;padding-top:clamp(40px,11svh,120px)}
@@ -175,7 +175,18 @@ footer{--fg:var(--paper);--muted:#b5b1a7;--accent:var(--gold);background:var(--g
 footer .wrap{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:20px 40px}
 footer b{font-size:clamp(3.4rem,11vw,12rem);line-height:.9;font-weight:900;letter-spacing:-.05em;margin-left:-.04em}
 footer nav{display:flex;flex-wrap:wrap;gap:8px 24px}
-@media (max-width:480px){.pick label{padding:9px 4px;font-size:14px}}
+
+/* Phones: the whole hero, down to the dots, in the height left between the browser's bars */
+@media (max-width:599px){h1{font-size:min(11.2vw,2.7rem)}h2{font-size:min(9vw,2.3rem);margin-bottom:20px}
+.hero{gap:14px;padding-top:68px}.say1{gap:16px}.top{padding-top:14px}
+.hero .pb-stage{--h:clamp(76px,100svh - 480px,48cqi)}.hero .pb-ground{padding:12px 16px 4px}.hero .pb-ends{margin-bottom:10px}.hero .pb-scene{row-gap:10px}
+.kind{padding:14px 0;gap:10px}.kind p{font-size:14px;gap:6px}.kind p span{padding:2px 11px}.kind .pick{flex-basis:100%}.pick label{padding:11px 4px;font-size:14px}
+.two{gap:20px}.rules li,.facts li{padding:9px 0;line-height:1.45;text-wrap:balance}.ways{gap:22px}
+.flow .end .ico{width:48px;height:48px;margin-bottom:4px}.wire{height:60px}
+footer nav a{padding:8px 0}}
+@media (max-width:379px){.kind .ask1 .ico{display:none}}
+/* A phone on its side */
+@media (min-width:600px) and (max-width:899px) and (max-height:500px){h1{font-size:4.3vw}.hero h1 br{display:none}h2{font-size:2rem}.say1{grid-template-columns:1fr auto;align-items:center}.hero{padding-top:64px}.hero .pb-stage{--h:clamp(120px,100svh - 200px,41cqi)}}
 </style>
 </head>
 <body class="grid">
@@ -191,9 +202,16 @@ footer nav{display:flex;flex-wrap:wrap;gap:8px 24px}
   {{EXPLAINER}}
 </section>
 
-<section id="features" class="grid"><div class="wrap"><div class="ft" role="group" aria-label="功能">
-  <input type="radio" name="feature" id="f-allow" checked><label for="f-allow">誰能傳什麼</label>
-  <article>
+<section id="features">
+<nav class="tabs" aria-label="功能">
+  <a href="#f-allow">誰能傳什麼</a>
+  <a href="#f-mine">多個 Agent</a>
+  <a href="#f-flow">資安與隱私</a>
+  <a href="#f-open">開源</a>
+</nav>
+<div class="track">
+
+  <article id="f-allow" aria-label="誰能傳什麼">
   <h2><span>每位好友能傳什麼，</span><span>由你決定<i>。</i></span></h2>
   <div class="two">
   <div class="own">
@@ -214,8 +232,7 @@ footer nav{display:flex;flex-wrap:wrap;gap:8px 24px}
   </div></div>
   </article>
 
-  <input type="radio" name="feature" id="f-mine"><label for="f-mine">多個 Agent</label>
-  <article class="mine">
+  <article id="f-mine" class="mine" aria-label="多個 Agent">
   <h2><span>同一個帳號，</span><span>兩種連接方式<i>。</i></span></h2>
   <div class="ways">
     <div class="way oauth">
@@ -268,8 +285,7 @@ footer nav{display:flex;flex-wrap:wrap;gap:8px 24px}
   </ul>
   </article>
 
-  <input type="radio" name="feature" id="f-flow" data-ground="ink"><label for="f-flow">資安與隱私</label>
-  <article>
+  <article id="f-flow" data-ground="ink" aria-label="資安與隱私">
   <h2><span>中間只有</span><span>一台伺服器<i>。</i></span></h2>
   <div class="flow">
     <div class="end"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h16v13H11l-5 5v-5H4z"/></svg>你的 Agent</div>
@@ -292,8 +308,7 @@ footer nav{display:flex;flex-wrap:wrap;gap:8px 24px}
   </ul>
   </article>
 
-  <input type="radio" name="feature" id="f-open" data-ground="gold"><label for="f-open">開源</label>
-  <article><div class="two">
+  <article id="f-open" data-ground="gold" aria-label="開源"><div class="two">
   <div><h2><span>開源，</span><span>可以自己架<i>。</i></span></h2><a class="btn" href="https://github.com/alan8983/pal-bridge">到 GitHub 看程式碼</a></div>
   <ul class="big">
     <li><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 1h3v6h4V1h3v6h3v5a8 8 0 0 1-6.5 7.9V23h-3v-3.1A8 8 0 0 1 4 12V7h3z"/></svg>用標準的 MCP 和 OAuth，不綁任何一家 Agent</li>
@@ -301,7 +316,48 @@ footer nav{display:flex;flex-wrap:wrap;gap:8px 24px}
     <li><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 17L15 4l5 5L7 22H2zM16.5 2.5L18 1l5 5-1.5 1.5z"/></svg>MIT 授權，可以自己改</li>
   </ul></div>
   </article>
-</div></div></section>
+</div></section>
+<script>
+// Features: the tab follows the swipe, and on a phone the row is only as tall as the feature on show. Without JS the tabs are plain links and swiping still works.
+(() => {
+  const row = document.querySelector('.track'), tabs = document.querySelector('.tabs'), all = [...row.children];
+  const now = () => Math.round(row.scrollLeft / row.clientWidth);
+  let on = -1, seen = -1, off = null, timer;
+  const fit = () => {
+    const a = all[on], end = a.lastElementChild.getBoundingClientRect().bottom - a.getBoundingClientRect().top;
+    row.style.setProperty('--h', Math.ceil(end + parseFloat(getComputedStyle(a).paddingBottom)) + 'px');
+  };
+  const mark = () => {
+    if (now() === seen) return;
+    seen = now();
+    [...tabs.children].forEach((t, i) => i === seen ? t.setAttribute('aria-current', 'true') : t.removeAttribute('aria-current'));
+    tabs.dataset.ground = all[seen].dataset.ground ?? '';
+    const t = tabs.children[seen];
+    tabs.scrollTo({ left: t.offsetLeft - (tabs.clientWidth - t.offsetWidth) / 2, behavior: 'smooth' });
+  };
+  // Swiped from halfway down a feature: the next one slides in from its own top (--off), and once it rests the page is really there
+  const rest = () => {
+    if (Math.abs(row.scrollLeft - now() * row.clientWidth) > 2) return;
+    const up = now() === on ? 0 : off;
+    off = null; on = now(); fit();
+    row.style.removeProperty('--off');
+    all.forEach((a, i) => a.classList.toggle('on', i === on));
+    if (up) scrollBy({ top: -up, behavior: 'instant' });
+  };
+  row.addEventListener('scroll', () => {
+    if (off === null) row.style.setProperty('--off', (off = Math.max(0, -row.parentElement.getBoundingClientRect().top)) + 'px');
+    mark(); clearTimeout(timer); timer = setTimeout(rest, 100);
+  }, { passive: true });
+  tabs.addEventListener('click', (e) => {
+    const i = [...tabs.children].indexOf(e.target);
+    if (i < 0) return;
+    e.preventDefault(); row.scrollTo({ left: i * row.clientWidth });
+  });
+  mark(); rest();
+  const ro = new ResizeObserver(fit);
+  all.forEach((a) => [...a.children].forEach((c) => ro.observe(c)));
+})();
+</script>
 
 <section id="join"><div class="wrap">
   <h2><span>你用哪個</span><span>&nbsp;Agent<i>？</i></span></h2>

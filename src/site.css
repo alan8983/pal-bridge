@@ -9,7 +9,7 @@
 /* Halftone */
 .say{--dots:radial-gradient(circle,var(--dot) 1.7px,transparent 2.1px) 0 0/8px 8px,radial-gradient(circle,var(--dot) 1.7px,transparent 2.1px) 4px 4px/8px 8px}
 *{box-sizing:border-box}
-html{scroll-behavior:smooth}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%;text-size-adjust:100%}
 body{margin:0;background:var(--grain) var(--bg);color:var(--fg);font:16px/1.7 var(--text,system-ui,-apple-system,"Noto Sans TC",sans-serif);-webkit-font-smoothing:antialiased}
 main{max-width:660px;margin:0 auto;padding:32px 16px 64px}
 h1,h2{font-family:var(--display,inherit);font-weight:900;letter-spacing:-.02em;text-wrap:balance}
@@ -20,7 +20,8 @@ p{color:var(--muted);margin:0 0 12px;text-wrap:pretty}
 a{color:var(--accent);text-underline-offset:3px}
 :focus-visible{outline:3px solid var(--accent);outline-offset:3px}
 .btn{display:inline-flex;align-items:center;justify-content:center;background:var(--cobalt);color:#fff;border:0;border-radius:0;padding:15px 26px;font-family:inherit;font-size:16px;font-weight:700;line-height:1.2;text-decoration:none;cursor:pointer;transition:background .15s,color .15s}
-.btn:hover{background:var(--fg);color:var(--bg)}
+/* hover only with a mouse: on a phone it would stick after the tap */
+@media (hover:hover){.btn:hover{background:var(--fg);color:var(--bg)}}
 
 .brand{display:inline-flex;align-items:center;gap:10px;font-weight:900;font-size:1.3rem;line-height:1;letter-spacing:-.03em;color:var(--fg);text-decoration:none}
 .brand svg{width:38px;height:22px;fill:none;stroke:var(--accent);stroke-width:4}
@@ -39,7 +40,7 @@ a{color:var(--accent);text-underline-offset:3px}
 .tiles input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
 .tiles label>svg:not(.ico){display:block;width:100%;overflow:visible}
 .tiles text{font:900 24px var(--text,system-ui,sans-serif);fill:var(--ink);text-anchor:middle}
-.tiles label:hover{transform:translateY(-3px)}
+@media (hover:hover){.tiles label:hover{transform:translateY(-3px)}}
 .tiles:has(:checked) label:not(:has(:checked)){opacity:.65}
 .tiles label:has(:checked)>svg:not(.ico){transform:scale(1.1)}
 .tiles label:has(:focus-visible){outline:3px solid var(--accent);outline-offset:3px}
