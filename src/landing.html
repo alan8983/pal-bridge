@@ -36,6 +36,8 @@ p{max-width:34em}
 .hero{align-content:space-between;gap:20px;padding:clamp(76px,11svh,120px) 0 0}
 .hero .pb-stage{max-height:46svh;overflow:visible;clip-path:inset(-60px 0 0)} /* the arch may reach into the gap above it */@container (min-width:760px){.hero .pb-stage{--h:clamp(150px,min(25cqi,61svh - 220px),540px)}}
 .say1{display:grid;gap:24px;margin:0}
+.go{display:flex;flex-wrap:wrap;gap:12px}.btn.film{padding:12px 20px;gap:10px;border:3px solid var(--fg);background:none;color:var(--fg)}.film .ico{width:16px;height:16px}
+@media (hover:hover){.btn.film:hover{background:var(--fg);color:var(--bg)}}
 @media (min-width:900px){.say1{grid-template-columns:7fr 3fr;gap:0;align-items:end}.go{padding-left:12px}}
 
 .two{display:grid;gap:36px}
@@ -43,7 +45,7 @@ p{max-width:34em}
 @media (max-width:899px){.own{order:1}} /* on a phone the Agent's own rules come after the switches */
 
 /* Low, wide windows: the headline on one line, or the bridge has no room */
-@media (min-width:900px) and (max-height:740px),(min-width:900px) and (min-aspect-ratio:52/25){.hero h1{font-size:4.3vw}.hero h1 br{display:none}.say1{grid-template-columns:1fr auto;align-items:center}
+@media (min-width:900px) and (max-height:740px),(min-width:900px) and (min-aspect-ratio:52/25){.hero h1{font-size:3.9vw}.hero h1 br{display:none}.say1{grid-template-columns:1fr auto;align-items:center}
 @container (min-width:760px){.hero .pb-stage{--h:clamp(150px,min(25cqi,100svh - 390px),540px)}}}
 
 /* Radio groups drawn as one bar */
@@ -184,9 +186,9 @@ footer nav{display:flex;flex-wrap:wrap;gap:8px 24px}
 .two{gap:20px}.rules li,.facts li{padding:9px 0;line-height:1.45;text-wrap:balance}.ways{gap:22px}
 .flow .end .ico{width:48px;height:48px;margin-bottom:4px}.wire{height:60px}
 footer nav a{padding:8px 0}}
-@media (max-width:379px){.kind .ask1 .ico{display:none}}
+@media (max-width:379px){.go{gap:8px}.go .btn{padding-inline:15px}.go .film{padding-inline:11px}.kind .ask1 .ico{display:none}}
 /* A phone on its side */
-@media (min-width:600px) and (max-width:899px) and (max-height:500px){h1{font-size:4.3vw}.hero h1 br{display:none}h2{font-size:2rem}.say1{grid-template-columns:1fr auto;align-items:center}.hero{padding-top:64px}.hero .pb-stage{--h:clamp(120px,100svh - 200px,41cqi)}}
+@media (min-width:600px) and (max-width:899px) and (max-height:500px){h1{font-size:3.9vw}.hero h1 br{display:none}h2{font-size:2rem}.say1{grid-template-columns:1fr auto;align-items:center}.hero{padding-top:64px}.hero .pb-stage{--h:clamp(120px,100svh - 200px,41cqi)}}
 </style>
 </head>
 <body class="grid">
@@ -198,7 +200,7 @@ footer nav a{padding:8px 0}}
 
 <section class="hero">
   <div class="wrap say1"><h1><span>你用你的 Agent，</span><br><span>朋友用朋友的<i>。</i></span></h1>
-  <div class="go"><a class="btn" href="#join">接上我的 Agent</a></div></div>
+  <div class="go"><a class="btn" href="#join">接上我的 Agent</a><a class="btn film" href="{{PUBLIC_URL}}/film"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2l16 10L5 22z"/></svg>看影片</a></div></div>
   {{EXPLAINER}}
 </section>
 

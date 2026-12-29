@@ -292,6 +292,12 @@ try {
   assert.equal((await fetch(`${BASE}/oauth/authorize`, { method: 'POST', headers: { origin: 'https://evil.example' }, body: 'name=X' })).status, 403, 'a form on another site cannot log in');
   assert.match(await (await fetch(`${BASE}/`)).text(), new RegExp(`${BASE}/mcp`), 'the landing page is served, with the MCP URL filled in');
   assert.doesNotMatch(await (await fetch(`${BASE}/`)).text(), /\{\{/, 'every placeholder of the landing page is filled in');
+  assert.doesNotMatch(await (await fetch(`${BASE}/`)).text(), /film\.(mp4|jpg)/, 'the landing page loads nothing of the film');
+  assert.match(await (await fetch(`${BASE}/film`)).text(), /<video [^>]*film\.mp4/, 'the film has its own page');
+  const film = (range?: string) => fetch(`${BASE}/film.jpg`, { headers: range ? { range } : {} }).then(async (r) => [r.status, r.headers.get('content-range'), (await r.arrayBuffer()).byteLength] as const);
+  const [, , size] = await film();
+  assert.deepEqual([await film('bytes=0-1'), await film(`bytes=${size - 3}-`), await film('bytes=-5'), (await film(`bytes=${size}-`))[0]],
+    [[206, `bytes 0-1/${size}`, 2], [206, `bytes ${size - 3}-${size - 1}/${size}`, 3], [206, `bytes ${size - 5}-${size - 1}/${size}`, 5], 416], 'files are served in ranges (Safari needs them for the film; the poster stands in, film.mp4 is not in git)');
   // --- Flow 1+2: own circle, invite link (wish first), friends ---
   const callA = await mcp(await login('Alan'));
   const start = (await callA('get_my_circles')).data;

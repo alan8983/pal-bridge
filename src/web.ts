@@ -3,7 +3,8 @@
 // and calls join_circle, which returns the setup steps.
 // Privacy: an invite page shows no circle name, members, counts, or who sent the invite; only which Agent product the
 // inviter uses and their invite code for it, when they chose to add them. Opening the page does not use the invite up.
-import { readFileSync } from 'node:fs';
+import { createReadStream, readFileSync, statSync } from 'node:fs';
+import { pipeline } from 'node:stream';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { config, LOGINS } from './config.ts';
 import { liveInvite } from './engine.ts';
@@ -19,6 +20,25 @@ function rawHtml(res: ServerResponse, html: string) {
     'referrer-policy': 'no-referrer',
   });
   res.end(html);
+}
+
+/** The film and its poster. Safari plays a video only from a server that answers Range requests. */
+function sendFile(req: IncomingMessage, res: ServerResponse, name: string, type: string) {
+  const file = new URL(name, import.meta.url), size = statSync(file, { throwIfNoEntry: false })?.size;
+  if (size === undefined) return void res.writeHead(404).end(); // film.mp4 is not in git
+  const [, from, to] = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '') ?? [];
+  const part = !!(from || to);
+  const start = from ? Number(from) : to ? Math.max(0, size - Number(to)) : 0;
+  const end = from && to ? Math.min(Number(to), size - 1) : size - 1;
+  if (start > end) return void res.writeHead(416, { 'content-range': `bytes */${size}` }).end();
+  res.writeHead(part ? 206 : 200, {
+    'content-type': type,
+    'content-length': end - start + 1,
+    'accept-ranges': 'bytes',
+    'cache-control': 'public, max-age=86400',
+    ...(part && { 'content-range': `bytes ${start}-${end}/${size}` }),
+  });
+  pipeline(createReadStream(file, { start, end }), res, () => {}); // a viewer who leaves halfway is no error
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -173,6 +193,17 @@ ${picker(inv.agent_code ? inv.agent : null, inviteUrl, inv.agent_code)}
 <p><a href="${esc(config.publicUrl)}/privacy">隱私權政策</a>　<a href="${esc(config.publicUrl)}/terms">服務條款</a></p></div></div>`);
 }
 
+/** The launch film has its own page, so that the landing page loads none of it. autoplay: whoever comes from the landing page pressed 看影片; a browser that refuses shows the poster. */
+const FILM = `<style>
+body{display:grid;align-content:center;min-height:100vh;min-height:100svh}
+main{width:100%;max-width:max(330px,min(1312px,calc((100svh - 210px)*16/9 + 32px)));padding-block:20px;display:grid;justify-items:start;gap:20px}
+video{display:block;width:100%;aspect-ratio:16/9;background:var(--ink)}
+@media (max-height:500px){video{order:-1}main{padding-block:16px;max-width:calc((100svh - 32px)*16/9 + 32px)}}
+</style>
+<a class="brand" href="${esc(config.publicUrl)}/">${ARCH}Pal-Bridge</a>
+<video src="${esc(config.publicUrl)}/film.mp4" poster="${esc(config.publicUrl)}/film.jpg" controls autoplay playsinline aria-label="32 秒影片，只有音樂。各家 Agent 像一座座孤島，一座橋把它們接起來，人和人就能互傳訊息。"></video>
+<a class="btn" href="${esc(config.publicUrl)}/#join">接上我的 Agent</a>`;
+
 const LANDING = Object.entries({
   CSS,
   EXPLAINER,
@@ -195,6 +226,9 @@ export async function handleWeb(req: IncomingMessage, res: ServerResponse, url: 
   if (req.method !== 'GET') return false;
   if (inv) invitePage(res, `${config.publicUrl}/join/${join![1]}`, inv);
   else if (path === '/') rawHtml(res, LANDING);
+  else if (path === '/film') page(res, 200, 'Pal-Bridge 影片', FILM);
+  else if (path === '/film.mp4') sendFile(req, res, './film.mp4', 'video/mp4');
+  else if (path === '/film.jpg') sendFile(req, res, './film.jpg', 'image/jpeg');
   else if (path === '/privacy') page(res, 200, '隱私權政策', PRIVACY);
   else if (path === '/terms') page(res, 200, '服務條款', TERMS);
   else return false;
