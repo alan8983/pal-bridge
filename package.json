@@ -9,7 +9,8 @@
     "test": "node --disable-warning=ExperimentalWarning src/engine.test.ts && node --disable-warning=ExperimentalWarning src/test.ts",
     "privacy-check": "node --disable-warning=ExperimentalWarning src/privacy-check.ts",
     "link-code": "node --disable-warning=ExperimentalWarning src/admin.ts link-code",
-    "rekey": "node --disable-warning=ExperimentalWarning src/admin.ts rekey"
+    "rekey": "node --disable-warning=ExperimentalWarning src/admin.ts rekey",
+    "funnel": "node --disable-warning=ExperimentalWarning src/admin.ts funnel"
   },
   "license": "MIT",
   "type": "module",

@@ -6,6 +6,7 @@
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import dns from 'node:dns';
 import https from 'node:https';
+import type { IncomingMessage } from 'node:http';
 import { BlockList, isIP } from 'node:net';
 import { db } from './db.ts';
 
@@ -30,7 +31,7 @@ export function urlError(raw: string): string | null {
   return null;
 }
 
-const resolve = (host: string) => new Promise<dns.LookupAddress[]>((ok, no) => dns.lookup(host, { all: true }, (e, list) => {
+const resolve = (host: string) => new Promise<dns.LookupAddress[]>((ok, no) => out.dns(host, { all: true }, (e, list) => {
   if (e) no(e);
   else if (!list.length || list.some((a) => !isPublic(a.address))) no(new Error('host does not resolve to a public address'));
   else ok(list);
@@ -45,20 +46,26 @@ const lookup = ((host: string, opts: dns.LookupOptions, cb: (...a: unknown[]) =>
   resolve(host).then((list) => (opts.all ? cb(null, list) : cb(null, list[0].address, list[0].family)), (e) => cb(e));
 }) as unknown as typeof dns.lookup;
 
+/**
+ * One https request to a host a user (or a client_id) named. Also used for Client ID Metadata Documents (oauth.ts).
+ * timeout:5000 is only an idle timeout — a server dripping one byte every few seconds would never trip it and could
+ * hold the socket open indefinitely. AbortSignal.timeout is a hard overall deadline. No redirects: https.request never follows them.
+ */
+export function pinnedRequest(url: string, opts: https.RequestOptions, onResponse: (res: IncomingMessage) => void) {
+  const req = out.https(url, { ...opts, lookup, timeout: 5000, agent: false, signal: AbortSignal.timeout(5000) }, onResponse);
+  req.on('timeout', () => req.destroy(new Error('timeout')));
+  return req;
+}
+
 function post(url: string, headers: Record<string, string>, body: string): Promise<number> {
   return new Promise((ok, no) => {
-    // timeout:5000 is only an idle timeout — a server dripping one byte every few seconds would never trip it and could
-    // hold the socket open indefinitely. AbortSignal.timeout is a hard overall deadline; we take the status code and
-    // drop the body (res.destroy) rather than draining whatever the host sends.
-    const req = https.request(url, { method: 'POST', headers, lookup, timeout: 5000, agent: false, signal: AbortSignal.timeout(5000) },
-      (res) => { ok(res.statusCode ?? 0); res.destroy(); });
-    req.on('timeout', () => req.destroy(new Error('timeout')));
-    req.on('error', no);
-    req.end(body);
+    // We take the status code and drop the body (res.destroy) rather than draining whatever the host sends.
+    pinnedRequest(url, { method: 'POST', headers }, (res) => { ok(res.statusCode ?? 0); res.destroy(); }).on('error', no).end(body);
   });
 }
 
-export const out = { send: post }; // replaced in tests
+// Replaced in tests: send for the whole wake call, dns and https for what the pinned requests resolve and connect to.
+export const out = { send: post, dns: dns.lookup as (host: string, opts: { all: true }, cb: (e: Error | null, list: dns.LookupAddress[]) => void) => void, https: https.request };
 export const newSecret = () => `whsec_${randomBytes(24).toString('base64')}`;
 
 const BODY = JSON.stringify({ type: 'updates', text: 'New updates are waiting. Call get_updates.' });
@@ -79,5 +86,5 @@ export function wake(userId: string, now: number) {
   };
   out.send(u.wake_url, headers, BODY).then((status) => status >= 200 && status < 300, () => false).then((ok) => {
     db.prepare(`UPDATE users SET wake_fails = ${ok ? '0' : 'wake_fails + 1'} WHERE id = ?`).run(userId);
-  }).catch((e) => console.error('wake', e));
+  }).catch((e) => console.error('wake failed:', (e as Error)?.name)); // never the message: it can name the user's host
 }

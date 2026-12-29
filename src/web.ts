@@ -7,6 +7,8 @@ import { createReadStream, readFileSync, statSync } from 'node:fs';
 import { pipeline } from 'node:stream';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { config, LOGINS } from './config.ts';
+import { limited } from './auth.ts';
+import { countStep } from './db.ts';
 import { liveInvite } from './engine.ts';
 
 const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8');
@@ -14,11 +16,7 @@ const CSS = read('./site.css');
 const EXPLAINER = read('./explainer.html');
 
 function rawHtml(res: ServerResponse, html: string) {
-  res.writeHead(200, {
-    'content-type': 'text/html; charset=utf-8',
-    'cache-control': 'no-store',
-    'referrer-policy': 'no-referrer',
-  });
+  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
   res.end(html);
 }
 
@@ -50,15 +48,24 @@ export function page(res: ServerResponse, status: number, title: string, body: s
     // Not no-referrer: browsers then send "Origin: null" with the login form, which the origin check in oauth.ts refuses.
     // Other sites still get no referrer.
     'referrer-policy': 'same-origin',
-    // Clickjacking: the consent page must never be framed, so a hidden iframe can't trick a user into clicking 同意並連接.
-    'x-frame-options': 'DENY',
-    'content-security-policy': "frame-ancestors 'none'",
   });
   res.end(`<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#efe9dc" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#16224a" media="(prefers-color-scheme:dark)"><title>${esc(title)}</title>
 <style>
 ${CSS}</style></head><body><main>${body}</main></body></html>`);
 }
+
+/** Scoped to our OAuth path so other apps on the host never see it. Adds to the cookies already set on this response. */
+export function setCookie(res: ServerResponse, name: string, value: string, maxAge: number) {
+  const base = new URL(config.publicUrl);
+  const secure = base.protocol === 'https:' ? '; Secure' : '';
+  const before = res.getHeader('set-cookie') ?? [];
+  res.setHeader('set-cookie', [...(Array.isArray(before) ? before : [String(before)]),
+    `${name}=${value}; Path=${base.pathname.replace(/[/]$/, '')}/oauth; Max-Age=${maxAge}; HttpOnly; SameSite=Lax${secure}`]);
+}
+export const INVITE_COOKIE = 'hc_invite';
+
+export const tooMany = (res: ServerResponse) => page(res, 429, '請稍後再試', '<h1>試太多次了，請稍後再試</h1>');
 
 const loginNames = LOGINS.map((l) => l.name).join(' 或 '); // empty = nickname only
 const ARCH = '<svg viewBox="0 0 34 20" aria-hidden="true"><path d="M2 18Q17 -10 32 18M0 18H34"/></svg>';
@@ -220,11 +227,17 @@ const LANDING = Object.entries({
 export async function handleWeb(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
   const path = url.pathname;
   const join = path.match(/^\/join\/([\w-]+)$/);
+  if (join && limited(req, 'join')) { tooMany(res); return true; }
   const inv = join ? liveInvite(join[1], Date.now()) : undefined;
   if (join && !inv) { page(res, 404, '連結失效', '<h1>這個邀請連結已經失效</h1><p>每個連結只能用一次，7 天內有效。請朋友再給你一個新的。</p>'); return true; }
 
   if (req.method !== 'GET') return false;
-  if (inv) invitePage(res, `${config.publicUrl}/join/${join![1]}`, inv);
+  if (inv) {
+    // The same browser authorizing within the hour joins at once (oauth.ts), so the sentence to paste is only needed elsewhere.
+    setCookie(res, INVITE_COOKIE, join![1], 3600);
+    countStep('invite_opened');
+    invitePage(res, `${config.publicUrl}/join/${join![1]}`, inv);
+  }
   else if (path === '/') rawHtml(res, LANDING);
   else if (path === '/film') page(res, 200, 'Pal-Bridge 影片', FILM);
   else if (path === '/film.mp4') sendFile(req, res, './film.mp4', 'video/mp4');

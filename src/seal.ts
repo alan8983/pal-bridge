@@ -1,9 +1,11 @@
 // Messages are sealed at rest: the database, its key and this code together cannot open a stored message.
 //
-// Every access token doubles as a private key: X25519, derived from the token with HKDF. The server keeps only the
-// token's SHA-256 (to log in) and the public key (to seal), so opening needs the token itself, which the server
-// holds only while it answers a request. A message is encrypted once with a random key, and that key is wrapped for
-// every token of the sender and the receiver.
+// Every connected Agent has an X25519 private key. An OAuth Agent's is a random seed, stored only encrypted under its
+// current access token and again under its current refresh token (wrapSeed), so a refresh hands the same key to the new
+// pair. An operator key (admin.ts), and any token from before refresh tokens, is its own seed (openerOf, HKDF). The
+// server keeps only token hashes (to log in), the wrapped seeds and the public key (to seal), so opening needs a token,
+// which the server holds only while it answers a request. A message is encrypted once with a random key, and that key
+// is wrapped for every Agent of the sender and the receiver.
 //
 // Not end-to-end: the text passes through this process when it is sent and when it is read.
 import {
@@ -11,6 +13,7 @@ import {
   randomBytes, type KeyObject,
 } from 'node:crypto';
 
+/** hash: the Agent's id (tokens.token_hash): its token's SHA-256 for a self-seeded token, a random id for an OAuth Agent. */
 export type Opener = { hash: string; seed: Buffer };
 export type Recipient = { token_hash: string; pub: string };
 
@@ -34,6 +37,11 @@ function decrypt(key: Buffer, box: string, aad: string): Buffer {
   const d = createDecipheriv('aes-256-gcm', key, b.subarray(0, IV), { authTagLength: TAG }).setAAD(Buffer.from(aad)).setAuthTag(b.subarray(-TAG));
   return Buffer.concat([d.update(b.subarray(IV, -TAG)), d.final()]);
 }
+const seedKey = (token: string) => Buffer.from(hkdfSync('sha256', token, '', 'hc seed wrap v1', 32));
+/** id (the Agent's) as aad: a wrapped seed moved to another Agent's row does not open. */
+export const wrapSeed = (seed: Buffer, token: string, id: string) => encrypt(seedKey(token), seed, id);
+export const unwrapSeed = (box: string, token: string, id: string) => decrypt(seedKey(token), box, id);
+
 const wrapKey = (privateKey: KeyObject, publicKey: KeyObject, eph: string, pub: string) =>
   Buffer.from(hkdfSync('sha256', diffieHellman({ privateKey, publicKey }), '', `hc wrap v1|${eph}|${pub}`, 32));
 
@@ -45,7 +53,7 @@ export function seal(text: string, to: Recipient[], aad: string): { text: string
   return { text: encrypt(key, Buffer.from(text), aad), keys: JSON.stringify({ eph: ephPub, wrapped }) };
 }
 
-/** The text, or null if this token was not among the recipients (it was connected after the message was sent). */
+/** The text, or null if this Agent was not among the recipients (it was connected after the message was sent). */
 export function open(m: { text: string; keys: string }, o: Opener, aad: string): string | null {
   const { eph, wrapped } = JSON.parse(m.keys) as { eph: string; wrapped: Record<string, string> };
   if (!wrapped[o.hash]) return null;

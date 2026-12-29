@@ -1,8 +1,10 @@
 import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
-import type { Provider } from './config.ts';
+import { isIP } from 'node:net';
+import { config, type Provider } from './config.ts';
 import { cols, db } from './db.ts';
-import { openerOf, pubOf, tokenHash as hash, type Opener, type Recipient } from './seal.ts';
+import { openerOf, pubOf, tokenHash as hash, unwrapSeed, wrapSeed, type Opener, type Recipient } from './seal.ts';
+import { isPublic } from './wake.ts';
 
 /**
  * opener: what opens the user's sealed messages. Comes from the token of the current request and is never stored.
@@ -23,13 +25,69 @@ db.exec(`INSERT OR IGNORE INTO tokens (token_hash, user_id, name, told) SELECT a
   UPDATE users SET api_key_hash = NULL WHERE api_key_hash IS NOT NULL`);
 db.exec('CREATE TABLE IF NOT EXISTS link_codes (code_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), expires_at INTEGER NOT NULL)');
 
-// The public half of every token and account key: messages are sealed to these (seal.ts).
+// The public key of every Agent: messages are sealed to these (seal.ts).
 db.exec('CREATE TABLE IF NOT EXISTS token_keys (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), pub TEXT NOT NULL)');
 db.exec('CREATE INDEX IF NOT EXISTS token_keys_user ON token_keys (user_id)');
 function saveKey(userId: string, o: Opener) {
   db.prepare('INSERT OR IGNORE INTO token_keys (token_hash, user_id, pub) VALUES (?, ?, ?)').run(o.hash, userId, pubOf(o));
 }
 export const keysOf = (userId: string) => db.prepare('SELECT token_hash, pub FROM token_keys WHERE user_id = ?').all(userId) as Recipient[];
+
+// An OAuth Agent (issueSession): its current token pair. agent = tokens.token_hash, a random id no token hashes to, so
+// its tokens log in only through here. *_seed: its private seed, wrapped under that token (seal.ts). access_until NULL: no expiry.
+db.exec(`CREATE TABLE IF NOT EXISTS sessions (agent TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), client_id TEXT NOT NULL,
+  access_hash TEXT NOT NULL UNIQUE, access_seed TEXT NOT NULL, access_until INTEGER,
+  refresh_hash TEXT NOT NULL UNIQUE, refresh_seed TEXT NOT NULL, refresh_until INTEGER NOT NULL);
+-- Refresh tokens already rotated out, until they would have expired: one coming back means it was copied (refreshSession).
+CREATE TABLE IF NOT EXISTS spent_refresh (refresh_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), agent TEXT NOT NULL, until INTEGER NOT NULL)`);
+
+export type Grant = { access_token: string; token_type: 'Bearer'; expires_in?: number; refresh_token: string };
+/** A new token pair for this Agent's seed: the sessions columns from access_hash on, and what /oauth/token answers. */
+function pair(agent: string, seed: Buffer, now: number) {
+  const access = 'hc_' + randomBytes(24).toString('base64url'), refresh = 'hcr_' + randomBytes(24).toString('base64url'), ttl = config.accessTokenSeconds;
+  return {
+    row: [hash(access), wrapSeed(seed, access, agent), ttl > 0 ? now + ttl * 1e3 : null, hash(refresh), wrapSeed(seed, refresh, agent), now + config.refreshTokenDays * 864e5],
+    grant: { access_token: access, token_type: 'Bearer', ...(ttl > 0 ? { expires_in: ttl } : {}), refresh_token: refresh } as Grant,
+  };
+}
+
+/** One more Agent, connected by OAuth: each keeps its own tokens, so connecting a second one doesn't cut off the first. */
+export function issueSession(userId: string, name: string, clientId: string, now = Date.now()): Grant {
+  const agent = randomBytes(32).toString('hex'), seed = randomBytes(32), p = pair(agent, seed, now);
+  db.prepare('INSERT INTO tokens (token_hash, user_id, name) VALUES (?, ?, ?)').run(agent, userId, name);
+  saveKey(userId, { hash: agent, seed });
+  db.prepare('INSERT INTO sessions (agent, user_id, client_id, access_hash, access_seed, access_until, refresh_hash, refresh_seed, refresh_until) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(agent, userId, clientId, ...p.row);
+  return p.grant;
+}
+
+/** The same Agent with a new pair; the old one stops at once. null: invalid_grant. */
+export function refreshSession(refresh: string, clientId: string, now = Date.now()): Grant | null {
+  const h = hash(refresh);
+  db.prepare('DELETE FROM spent_refresh WHERE until <= ?').run(now);
+  const s = db.prepare('SELECT agent, user_id, client_id, refresh_seed, refresh_until FROM sessions WHERE refresh_hash = ?').get(h) as
+    { agent: string; user_id: string; client_id: string; refresh_seed: string; refresh_until: number } | undefined;
+  if (!s) {
+    // Used twice: one of the two holders copied it, and nobody can tell which, so the Agent goes (RFC 9700, refresh token rotation).
+    const spent = db.prepare('SELECT agent FROM spent_refresh WHERE refresh_hash = ?').get(h) as { agent: string } | undefined;
+    if (spent) forget(spent.agent);
+    return null;
+  }
+  if (s.client_id !== clientId) return null;
+  if (s.refresh_until <= now) { forget(s.agent); return null; } // it can never log in again
+  const p = pair(s.agent, unwrapSeed(s.refresh_seed, refresh, s.agent), now);
+  // WHERE refresh_hash: a rekey from admin.ts (another process) in between leaves nothing to update.
+  if (!db.prepare('UPDATE sessions SET access_hash = ?, access_seed = ?, access_until = ?, refresh_hash = ?, refresh_seed = ?, refresh_until = ? WHERE refresh_hash = ?')
+    .run(...p.row, h).changes) return null;
+  db.prepare('INSERT INTO spent_refresh (refresh_hash, user_id, agent, until) VALUES (?, ?, ?, ?)').run(h, s.user_id, s.agent, s.refresh_until);
+  return p.grant;
+}
+
+/** Everything of one Agent: its tokens stop at once. If it was the primary one, the next Agent that calls becomes it. */
+function forget(agent: string) {
+  db.prepare('UPDATE users SET primary_hash = NULL, wake_url = NULL, wake_token = NULL, wake_headers = NULL, wake_secret = NULL WHERE primary_hash = ?').run(agent);
+  for (const [t, c] of [['tokens', 'token_hash'], ['token_keys', 'token_hash'], ['sessions', 'agent'], ['spent_refresh', 'agent']]) db.prepare(`DELETE FROM ${t} WHERE ${c} = ?`).run(agent);
+}
 
 // Only the hash is stored; the plain key is shown to the user once.
 /** The account's own key: a new one revokes the old key and every OAuth token (lost key / rekey). */
@@ -44,8 +102,15 @@ export function issueKey(userId: string): string {
   } catch (e) { db.exec('ROLLBACK'); throw e; }
 }
 function rekeyInTx(userId: string): string {
+  revokeAll(userId);
+  return issueToken(userId, 'API key');
+}
+/** Every way into the account stops: rekey, and delete_my_account (engine.ts deleteAccount) before the user row goes. */
+export function revokeAll(userId: string) {
   db.prepare('DELETE FROM tokens WHERE user_id = ?').run(userId);
   db.prepare('DELETE FROM token_keys WHERE user_id = ?').run(userId);
+  db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
+  db.prepare('DELETE FROM spent_refresh WHERE user_id = ?').run(userId);
   // Rekey = lost key / full reset: also kill anything that grants or widens access without the key —
   // a pending connect code (10 min, full account), unused invite links, an unredeemed OAuth code, the
   // remembered-browser cookie (one-click re-consent), the wake webhook (a stored callback the attacker set),
@@ -56,10 +121,9 @@ function rekeyInTx(userId: string): string {
   dropLateLogins(userId);
   // A 通行碼 can leak like a key can, so it goes too, also the one the account was made with.
   db.prepare('UPDATE users SET pass_sub = NULL, primary_hash = NULL, browser_hash = NULL, rules = NULL, wake_url = NULL, wake_token = NULL, wake_headers = NULL, wake_secret = NULL WHERE id = ?').run(userId);
-  return issueToken(userId, 'API key');
 }
 
-/** One more OAuth access token: each connected Agent keeps its own, so connecting a second one doesn't cut off the first. */
+/** A token that is its own seed and never expires: the operator's key (OAuth Agents get issueSession). */
 export function issueToken(userId: string, name = 'Agent'): string {
   const key = 'hc_' + randomBytes(24).toString('base64url');
   db.prepare('INSERT INTO tokens (token_hash, user_id, name) VALUES (?, ?, ?)').run(hash(key), userId, name);
@@ -106,8 +170,7 @@ export function disconnectAgent(user: User, id: string): string | null {
   if (!t) return 'unknown agent_id; use list_my_agents';
   if (t.token_hash === user.opener.hash) return 'an Agent cannot disconnect itself; ask from another connected Agent, or remove the connector in this app';
   if (primaryHash(user.id) === t.token_hash) takeOver(user);
-  db.prepare('DELETE FROM tokens WHERE token_hash = ?').run(t.token_hash);
-  db.prepare('DELETE FROM token_keys WHERE token_hash = ?').run(t.token_hash);
+  forget(t.token_hash);
   // Disconnecting a (possibly compromised) Agent must also kill everything it could have minted to get back in without
   // its token: a pending connect code (10 min, full account), an unredeemed OAuth code, and any unused invite links.
   db.prepare('DELETE FROM link_codes WHERE user_id = ?').run(user.id);
@@ -195,15 +258,49 @@ export function createUser(displayName: string, login: Login | null = null): { i
   return user;
 }
 
-/** Bearer only: an OAuth token, or a key from the operator CLI (admin.ts). Never in the URL, where logs would keep it. */
-export function authenticate(req: IncomingMessage): User | null {
+// --- per-IP limits where no login is needed ---------------------------------------------------------------------
+// Account limits (overLimit in server.ts) need an account; these keep a guesser or a flood without one in check.
+
+/**
+ * Who is asking. Behind our own proxy (Caddy, Docker: a loopback or private peer) the rightmost X-Forwarded-For entry,
+ * which Caddy appends; anything left of it is whatever the client sent. A public peer talks to us directly, so its header is ignored.
+ */
+export function clientIp(req: IncomingMessage): string {
+  const peer = req.socket.remoteAddress ?? '';
+  if (isPublic(peer)) return peer;
+  const last = String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1)!.trim();
+  return isIP(last) ? last : peer;
+}
+
+const LIMITS = {
+  register: [config.registerPerHour, 3600e3], authorize: [config.authorizePerHour, 3600e3], link_code: [config.linkCodesPer10Min, 600e3],
+  token: [config.tokenPerMinute, 60e3], join: [config.joinPerMinute, 60e3],
+} as const;
+// ponytail: in memory, one process, per address: an IPv6 client hopping inside its /64 gets fresh windows; key by /64 if that shows up.
+const hits = new Map<string, { until: number; n: number }>();
+setInterval(() => { const now = Date.now(); for (const [k, h] of hits) if (h.until <= now) hits.delete(k); }, 60e3).unref();
+/** Counts this request; true once the client IP is past the limit of this bucket. The window starts at its first request. */
+export function limited(req: IncomingMessage, bucket: keyof typeof LIMITS): boolean {
+  const [max, ms] = LIMITS[bucket], key = `${bucket} ${clientIp(req)}`, now = Date.now(), h = hits.get(key);
+  if (!h || h.until <= now) { hits.set(key, { until: now + ms, n: 1 }); return max < 1; }
+  return ++h.n > max;
+}
+
+/**
+ * Bearer only: an OAuth access token (sessions), or a token that is its own seed (an operator key from admin.ts, or an
+ * OAuth token from before refresh tokens: no expiry). Never in the URL, where logs would keep it.
+ */
+export function authenticate(req: Pick<IncomingMessage, 'headers'>, now = Date.now()): User | null {
   const key = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
   if (!key) return null;
-  const h = hash(key);
+  const s = db.prepare('SELECT agent, access_seed, access_until FROM sessions WHERE access_hash = ?').get(hash(key)) as
+    { agent: string; access_seed: string; access_until: number | null } | undefined;
+  if (s && s.access_until !== null && s.access_until <= now) return null;
+  const h = s ? s.agent : hash(key);
   const user = db.prepare('SELECT u.id, u.display_name, u.primary_hash FROM tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash = ?').get(h) as
     { id: string; display_name: string; primary_hash: string | null } | undefined;
   if (!user) return null;
-  const opener = openerOf(key);
+  const opener = s ? { hash: h, seed: unwrapSeed(s.access_seed, key, h) } : openerOf(key);
   if (!user.primary_hash) makePrimary(user.id, h); // the first Agent to call is the primary one
   // Tokens issued before messages were sealed get their public key the first time they are used.
   if (!db.prepare('SELECT 1 FROM token_keys WHERE token_hash = ?').get(h)) saveKey(user.id, opener);

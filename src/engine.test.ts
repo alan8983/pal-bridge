@@ -11,8 +11,8 @@ Object.assign(process.env, {
   REFILL_BEFORE_EVENT_HOURS: '1', WISH_POOL_DAYS: '30',
 });
 const { db } = await import('./db.ts');
-const { createUser, hasLink, issueKey, issueToken, newLinkCode, redeemLinkCode } = await import('./auth.ts');
-const { openerOf } = await import('./seal.ts');
+const { authenticate, createUser, hasLink, issueKey, issueSession, issueToken, newLinkCode, redeemLinkCode, refreshSession } = await import('./auth.ts');
+const { openerOf, pubOf, tokenHash, unwrapSeed } = await import('./seal.ts');
 const E = await import('./engine.ts');
 
 const MIN = 60e3;
@@ -339,11 +339,11 @@ assert.deepEqual(kinds('Cara', tM, 'message'), [], 'only the addressee gets it')
 E.sendMessage(u.Bob, u.Alan, '好', tM + MIN);
 assert.deepEqual(E.messagesWith(u.Alan, u.Bob, K.Alan).map((m) => [m.from, m.text]), [['me', '週五要不要帶桌遊？'], ['Bob', '好']]);
 // What a friend may send, per kind. Nothing chosen yet: a link waits for a yes, and only its kind shows.
-assert.ok(E.updatesFor(u.Bob, T0, K.Bob).filter((x) => x.kind === 'friend_added').every((x) => x.ask_permissions && x.person_id));
+assert.ok(E.updatesFor(u.Bob, T0, K.Bob).filter((x) => x.kind === 'friend_added').every((x) => !('ask_permissions' in x) && x.person_id), 'O1: a new friend does not ask what they may send');
 const waits = E.sendMessage(u.Alan, u.Bob, '看 evil.shop/x', tM) as { message_id: string; waiting_for_ok?: true };
 assert.equal(waits.waiting_for_ok, true);
 const [asked] = kinds('Bob', tM, 'message_waiting');
-assert.equal(asked.message, 'Alan 想傳給你一則含網址的訊息，要收嗎？');
+assert.equal(asked.message, 'Alan 想傳給你一則含網址的訊息，要收嗎？以後 Alan 傳的網址要不要都直接收？');
 assert.ok(!JSON.stringify([asked, E.messagesWith(u.Bob, u.Alan, K.Bob)]).includes('evil'), 'no content before the yes');
 assert.equal(E.messagesWith(u.Alan, u.Bob, K.Alan).find((m) => m.message_id === waits.message_id)!.text, '看 evil.shop/x', 'the sender still sees their own');
 assert.equal(typeof E.answerWaiting(u.Alan, waits.message_id, true, K.Alan), 'string', 'the sender cannot accept for them');
@@ -545,5 +545,263 @@ assert.equal(wakes.length, 6, 'after 5 failed calls in a row the webhook is swit
 
   assert.equal(redeemLinkCode(newLinkCode(a, T0), T0 + 10 * MIN), undefined, 'expired');
   assert.equal(redeemLinkCode(newLinkCode(a, T0), T0 + 9 * MIN)?.id, a);
+}
+// --- S7: a Client ID Metadata Document is fetched from the address that was checked, resolved once ---
+{
+  const { redirectUris } = await import('./oauth.ts');
+  const { EventEmitter } = await import('node:events');
+  const { Readable } = await import('node:stream');
+  const { isIP } = await import('node:net');
+  // Per host: what DNS answers on the 1st, 2nd... lookup, how often it was asked, where sockets went, and what the server sends.
+  const answers: Record<string, string[][]> = {}, lookups: Record<string, number> = {}, connects: Record<string, string[]> = {};
+  const replies: Record<string, { status?: number; chunks?: string[]; hang?: true }> = {}, bodies: Record<string, { destroyed: boolean }> = {};
+  W.out.dns = (host, _opts, cb) => {
+    const n = lookups[host] = (lookups[host] ?? 0) + 1, a = answers[host] ?? [];
+    cb(null, (a[n - 1] ?? a.at(-1) ?? []).map((address) => ({ address, family: isIP(address) })));
+  };
+  // Like net.connect: one lookup through the given function, then a socket to the address it hands back.
+  W.out.https = ((url: string, opts: any, onResponse: (res: any) => void) => {
+    const req: any = new EventEmitter(), host = new URL(url).hostname;
+    req.destroy = (e?: Error) => { req.emit('error', e ?? new Error('destroyed')); return req; };
+    req.end = () => {
+      opts.lookup(host, { all: true }, (e: Error | null, list: { address: string }[]) => {
+        if (e) return req.emit('error', e);
+        (connects[host] ??= []).push(...list.map((x) => x.address));
+        const r = replies[host];
+        if (r.hang) {
+          const socket = setInterval(() => {}, 1000); // an open socket keeps the process alive; the deadline timer does not
+          return opts.signal.addEventListener('abort', () => { clearInterval(socket); req.emit('error', opts.signal.reason); });
+        }
+        const res: any = bodies[host] = Readable.from((r.chunks ?? []).map((c) => Buffer.from(c)));
+        res.statusCode = r.status ?? 200;
+        onResponse(res);
+      });
+      return req;
+    };
+    return req;
+  }) as unknown as typeof W.out.https;
+  const doc = (...uris: string[]) => [JSON.stringify({ redirect_uris: uris })];
+  const total = () => Object.values(lookups).reduce((s, n) => s + n, 0);
+
+  // Slow server: the hard 5 s deadline. Runs alongside the rest.
+  answers['slow.example'] = [['93.184.216.34']]; replies['slow.example'] = { hang: true };
+  const t0 = Date.now(), slow = redirectUris('https://slow.example/client.json');
+
+  answers['rebind.example'] = [['93.184.216.34'], ['127.0.0.1']]; replies['rebind.example'] = { chunks: doc('https://rebind.example/cb') };
+  assert.deepEqual(await redirectUris('https://rebind.example/client.json'), ['https://rebind.example/cb']);
+  assert.deepEqual([lookups['rebind.example'], connects['rebind.example']], [1, ['93.184.216.34']], 'resolved once, and the socket goes to the address checked');
+
+  for (const [i, list] of [['127.0.0.1'], ['10.0.0.1'], ['169.254.169.254'], ['::1'], ['::ffff:127.0.0.1'], ['93.184.216.34', '10.0.0.1']].entries()) {
+    const host = `private${i}.example`;
+    answers[host] = [list]; replies[host] = { chunks: doc(`https://${host}/cb`) };
+    assert.equal(await redirectUris(`https://${host}/client.json`), null, list.join(','));
+    assert.equal(connects[host], undefined, `no connection: ${list}`);
+  }
+
+  answers['moved.example'] = [['93.184.216.34']]; replies['moved.example'] = { status: 302 };
+  assert.equal(await redirectUris('https://moved.example/client.json'), null, 'a redirect is not followed');
+  assert.equal(connects['moved.example'].length, 1);
+  answers['big.example'] = [['93.184.216.34']];
+  replies['big.example'] = { chunks: [`{"redirect_uris":["https://big.example/cb"],"pad":"`, ...Array(5).fill('x'.repeat(5000)), '"}'] };
+  assert.equal(await redirectUris('https://big.example/client.json'), null, 'over 20 000 bytes');
+  assert.ok(bodies['big.example'].destroyed, 'and the rest is not read');
+  const before = total();
+  for (const id of ['http://app.example/client.json', 'https://app.example:8443/client.json', 'https://u:p@app.example/client.json',
+    'https://93.184.216.34/client.json', 'https://[2606:4700::1111]/client.json', 'https://localhost./client.json', 'https://a.localhost/client.json', 'not a url']) {
+    assert.equal(await redirectUris(id), null, id);
+  }
+  assert.equal(total(), before, 'refused before any lookup');
+
+  answers['app.example'] = [['93.184.216.34']]; replies['app.example'] = { chunks: doc('https://app.example/cb') };
+  assert.deepEqual(await redirectUris('https://app.example/client.json'), ['https://app.example/cb']);
+  answers['mixed.example'] = [['93.184.216.34']]; replies['mixed.example'] = { chunks: doc('https://mixed.example/cb', 'http://evil.example/cb') };
+  assert.equal(await redirectUris('https://mixed.example/client.json'), null, 'one bad redirect_uri refuses the document');
+
+  const quiet = total();
+  assert.deepEqual(await redirectUris('muse'), ['https://agent.meta.ai/api/hatch/oauth/callback']);
+  db.prepare("INSERT INTO oauth_clients (client_id, redirect_uris) VALUES ('hcc_x', '[\"https://x.example/cb\"]')").run();
+  assert.deepEqual(await redirectUris('hcc_x'), ['https://x.example/cb']);
+  assert.equal(total(), quiet, 'registered clients and muse never touch the network');
+
+  assert.equal(await slow, null, 'a server that never answers');
+  assert.ok(Math.abs(Date.now() - t0 - 5000) < 500, 'gives up at the 5 s deadline');
+}
+
+// S2: OAuth access tokens expire, refresh tokens rotate, and the Agent keeps opening its messages through both.
+{
+  const now = Date.now(), as = (token: string, at = now) => authenticate({ headers: { authorization: `Bearer ${token}` } }, at);
+  const [ra, rb] = [createUser('Ria').id, createUser('Rob').id];
+  db.prepare('INSERT INTO friends (user_id, friend_id) VALUES (?, ?), (?, ?)').run(ra, rb, rb, ra);
+  issueKey(rb);
+  const g1 = issueSession(ra, 'Agent', 'c1', now);
+  assert.deepEqual([g1.token_type, g1.expires_in, typeof g1.refresh_token], ['Bearer', 3600, 'string'], 'expires_in: an hour by default');
+  const a1 = as(g1.access_token)!;
+  assert.ok(a1 && as(g1.access_token, now + 3599e3), 'works until it expires');
+  assert.equal(as(g1.access_token, now + 3600e3), null, 'and not from then on');
+  assert.equal(typeof E.sendMessage(rb, ra, 'M1 封裝', now), 'object');
+  const g2 = refreshSession(g1.refresh_token, 'c1', now + 3600e3)!;
+  assert.ok(g2.access_token !== g1.access_token && g2.refresh_token !== g1.refresh_token);
+  assert.equal(as(g1.access_token, now), null, 'the old access token stops at once, also before its expiry');
+  const a2 = as(g2.access_token, now + 3600e3)!;
+  assert.deepEqual([a2.opener.hash, a2.opener.seed], [a1.opener.hash, a1.opener.seed], 'the same Agent, with the same key');
+  assert.equal(E.messagesWith(ra, rb, a2.opener)[0].text, 'M1 封裝', 'opens what was sealed before the refresh');
+  assert.equal(E.messagesWith(ra, rb, as(issueSession(ra, 'Agent', 'c1', now).access_token)!.opener)[0].text, null, 'an Agent connected later does not');
+  // At rest: no token and no seed in any table, and a wrapped seed does not open with what the database holds.
+  const dump = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[])
+    .map(({ name }) => JSON.stringify(db.prepare(`SELECT * FROM ${name}`).all())).join('\n');
+  for (const s of [g1.access_token, g1.refresh_token, g2.access_token, g2.refresh_token, a1.opener.seed.toString('hex'), a1.opener.seed.toString('base64')]) assert.ok(!dump.includes(s), 'nothing of it in plain');
+  const row = db.prepare('SELECT access_hash, access_seed FROM sessions WHERE agent = ?').get(a1.opener.hash) as { access_hash: string; access_seed: string };
+  assert.throws(() => unwrapSeed(row.access_seed, row.access_hash, a1.opener.hash), 'the stored hash is not the token');
+  assert.equal(refreshSession(g2.refresh_token, 'c2', now), null, 'bound to its client');
+  assert.equal(refreshSession(g2.refresh_token, 'c1', now + 31 * 864e5), null, 'expired after 30 days');
+  // That expired one cut the Agent off; a fresh one shows reuse.
+  const r1 = issueSession(rb, 'Agent', 'c1', now), r2 = refreshSession(r1.refresh_token, 'c1', now)!, other = issueSession(rb, 'Agent', 'c1', now);
+  assert.equal(refreshSession(r1.refresh_token, 'c1', now), null, 'a refresh token used twice');
+  assert.deepEqual([as(r2.access_token), refreshSession(r2.refresh_token, 'c1', now)], [null, null], 'revokes the Agent at once');
+  assert.ok(as(other.access_token) && refreshSession(other.refresh_token, 'c1', now), 'and nothing of its other Agents');
+  // Tokens from before this change (their own seed, no expiry row) and operator keys: no expiry, same messages.
+  const legacy = 'hc_' + 'L'.repeat(32), key = issueKey(createUser('Rex').id);
+  db.prepare('INSERT INTO tokens (token_hash, user_id, name, told) VALUES (?, ?, ?, ?)').run(tokenHash(legacy), rb, 'Agent', 'primary');
+  db.prepare('INSERT INTO token_keys (token_hash, user_id, pub) VALUES (?, ?, ?)').run(tokenHash(legacy), rb, pubOf(openerOf(legacy)));
+  assert.equal(typeof E.sendMessage(ra, rb, 'M2 舊', now + MIN), 'object');
+  const later = now + 400 * 864e5;
+  assert.equal(E.messagesWith(rb, ra, as(legacy, later)!.opener).at(-1)!.text, 'M2 舊', 'a token from before still logs in and opens');
+  assert.ok(as(key, later), 'an operator key never expires');
+}
+// --- O1: what a friend may send is asked when a message waits, with "always" for the kinds in that message only ---
+{
+  const [a, b] = ['JitA', 'JitB'].map((n) => createUser(n).id);
+  const kb = openerOf(issueKey(b)); issueKey(a);
+  E.joinCircle(b, (E.createInvite(a, null, null, null, T0) as { token: string }).token, T0);
+  const allow = () => db.prepare('SELECT allow_link AS link, allow_media AS media, allow_file AS file FROM friends WHERE user_id = ? AND friend_id = ?').get(b, a) as Record<string, string | null>;
+  const stateOf = (id: string) => (db.prepare('SELECT state FROM messages WHERE id = ?').get(id) as { state: string }).state;
+  const send = (text: string, at?: { kind: 'media' | 'file'; url: string }) => E.sendMessage(a, b, text, T0, at) as { message_id: string; waiting_for_ok?: true };
+  for (const who of [a, b]) assert.ok(E.updatesFor(who, T0, who === b ? kb : undefined).filter((x) => x.kind.startsWith('friend_')).every((x) => x.person_id && !('ask_permissions' in x)), 'O1.1: no ask_permissions on friend events');
+  assert.deepEqual([allow(), E.permissionsFor(b, a).accepts], [{ link: null, media: null, file: null }, { link: 'ask', media: 'ask', file: 'ask' }], 'O1.1: stays ask');
+  const file = { kind: 'file' as const, url: 'https://a.example/f.pdf' }, media = { kind: 'media' as const, url: 'https://a.example/m.jpg' };
+  const m1 = send('看 a.example/1'), m2 = send('還有 a.example/2'), m3 = send('檔案', file);
+  const w = E.updatesFor(b, T0, kb).find((x) => x.kind === 'message_waiting' && x.message_id === m1.message_id)!;
+  assert.ok(w.text === null && !JSON.stringify(w).includes('a.example') && /網址/.test(w.message) && /以後.*直接收/.test(w.message), 'O1.2: kind named, content hidden, asks about always');
+  assert.match(E.updatesFor(b, T0, kb).find((x) => x.message_id === m3.message_id)!.message, /檔案/);
+  assert.equal(typeof E.answerWaiting(b, m1.message_id, false, kb, true), 'string', 'O1.5: always_allow with a no is refused');
+  assert.deepEqual([stateOf(m1.message_id), allow()], ['held', { link: null, media: null, file: null }], 'O1.5: nothing changed');
+  const r = E.answerWaiting(b, m1.message_id, true, kb, true) as any;
+  assert.equal(r.text, '看 a.example/1', 'O1.3: the message itself');
+  assert.deepEqual(allow(), { link: 'always', media: null, file: null }, 'O1.3: only the kind in that message');
+  assert.deepEqual([stateOf(m2.message_id), stateOf(m3.message_id)], ['ok', 'held'], 'O1.3: other waiting links follow, the file still waits');
+  const next = send('a.example/3');
+  assert.deepEqual([next.waiting_for_ok, stateOf(next.message_id)], [undefined, 'ok'], 'O1.3: the next link arrives');
+  const m4 = send('圖', media);
+  assert.equal((E.answerWaiting(b, m4.message_id, true, kb, false) as any).attachment.url, media.url, 'O1.4');
+  assert.equal(allow().media, null, 'O1.4: without always_allow the kind stays ask');
+  assert.equal(send('圖 2', media).waiting_for_ok, true);
+  assert.equal(send('純文字').waiting_for_ok, undefined, 'plain text always arrives');
+}
+// --- S8: delete_my_account leaves nothing that is or names the user, and friends see only a removal ---
+{
+  for (const n of ['DelA', 'DelB', 'DelC']) { u[n] = createUser(n).id; K[n] = openerOf(issueKey(u[n])); }
+  const cB = circle('DelB', 'B圈'), cA = circle('DelA', 'A圈');
+  joins(cB, 'DelA', 'DelC'); joins(cA, 'DelB');
+  for (const n of ['DelA', 'DelB', 'DelC']) free(n, '2026-12-19', 'morning');
+  const bWish = wish('DelB', '早午餐', 3, 3, [cB.id]);
+  plus('DelA', bWish, T0); plus('DelC', bWish, T0);
+  E.tick(T0 + MIN);
+  const [bp] = proposalsOf(bWish);
+  for (const n of ['DelA', 'DelB', 'DelC']) join_(n, bp.id, T0 + 2 * MIN);
+  E.tick(T0 + 30 * MIN);
+  assert.equal(proposalsOf(bWish)[0].status, 'confirmed', 'A is going to B\'s plan');
+  // Everything else A can have: an own wish B +1'd and is named on, messages both ways, settings, logins, links.
+  const aWish = wish('DelA', '爬山', 2, 4, [cA.id]);
+  db.prepare('INSERT INTO wish_people (wish_id, user_id) VALUES (?, ?)').run(aWish, u.DelB);
+  plus('DelB', aWish, T0 + 31 * MIN);
+  E.sendMessage(u.DelA, u.DelB, '嗨', T0 + 31 * MIN); E.sendMessage(u.DelB, u.DelA, '嗨嗨', T0 + 31 * MIN);
+  db.prepare("INSERT INTO anchors (user_id, kind, label) VALUES (?, 'home', '板橋')").run(u.DelA);
+  db.prepare("INSERT INTO default_circles (user_id, category, circle_id) VALUES (?, '吃', ?)").run(u.DelA, cA.id);
+  db.prepare('INSERT INTO friend_yes (proposal_id, user_id, other_id) VALUES (?, ?, ?)').run(bp.id, u.DelC, u.DelA);
+  db.prepare("UPDATE users SET rules = '{}', wake_url = 'https://a.example/w', google_sub = 'del-g' WHERE id = ?").run(u.DelA);
+  E.markShown(u.DelA, E.updatesFor(u.DelA, T0 + 31 * MIN, K.DelA).map((x) => x.update_id), T0 + 31 * MIN);
+  newLinkCode(u.DelA, Date.now()); invite(cA);
+  refreshSession(issueSession(u.DelA, 'Agent', 'c1', T0).refresh_token, 'c1', T0); // leaves the old refresh token in spent_refresh
+  await import('./oauth.ts'); // creates oauth_codes: a code granted and not yet exchanged
+  db.prepare("INSERT INTO oauth_codes (code, client_id, user_id, redirect_uri, challenge, expires_at) VALUES ('del-code', 'c1', ?, 'https://a.example/cb', 'x', ?)").run(u.DelA, Date.now() + 600e3);
+  const refs = () => {
+    const out: Record<string, number> = {};
+    for (const { name } of db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]) {
+      for (const fk of db.prepare(`PRAGMA foreign_key_list(${name})`).all() as { table: string; from: string }[]) {
+        if (fk.table === 'users') out[`${name}.${fk.from}`] = (db.prepare(`SELECT COUNT(*) AS n FROM ${name} WHERE ${fk.from} = ?`).get(u.DelA) as { n: number }).n;
+      }
+    }
+    return out;
+  };
+  const before = refs();
+  for (const t of ['friends.user_id', 'friends.friend_id', 'messages.from_id', 'messages.to_id', 'invites.owner_id', 'invites.used_by', 'circles.owner_id', 'memberships.user_id',
+    'default_circles.user_id', 'anchors.user_id', 'templates.user_id', 'busy.user_id', 'wishes.user_id', 'plus_ones.user_id', 'friend_yes.other_id', 'events.user_id', 'events.other_id',
+    'shown.user_id', 'tokens.user_id', 'token_keys.user_id', 'sessions.user_id', 'link_codes.user_id', 'proposal_members.user_id',
+    'oauth_codes.user_id', 'spent_refresh.user_id']) assert.ok(before[t] > 0, `S8: the setup has ${t}`);
+  const funnel = db.prepare('SELECT * FROM funnel ORDER BY event').all();
+  E.deleteAccount(u.DelA, T0 + 32 * MIN);
+  // S8.3: no row in any table points at A (every foreign key to users, so new tables are checked too), and nothing dangles.
+  assert.deepEqual(Object.entries(refs()).filter(([, n]) => n), [], 'S8.3: nothing references A');
+  assert.equal(db.prepare('SELECT 1 FROM users WHERE id = ?').get(u.DelA), undefined);
+  for (const t of ['oauth_codes', 'spent_refresh']) assert.equal(db.prepare(`SELECT 1 FROM ${t} WHERE user_id = ?`).get(u.DelA), undefined, `S8.3: ${t}`);
+  assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), [], 'S8.3: no dangling row');
+  for (const t of ['wish_circles', 'plus_ones', 'wish_people', 'events']) assert.equal((db.prepare(`SELECT COUNT(*) AS n FROM ${t} WHERE wish_id = ?`).get(aWish) as { n: number }).n, 0, `S8.3: ${t} of A's wish`);
+  assert.equal((db.prepare('SELECT COUNT(*) AS n FROM memberships WHERE circle_id = ?').get(cA.id) as { n: number }).n, 0);
+  assert.deepEqual(db.prepare('SELECT * FROM funnel ORDER BY event').all(), funnel, 'S8: funnel totals untouched');
+  // S8.4: B and C keep each other and B's circle; they hear only the nameless plan notice.
+  assert.ok(E.areFriends(u.DelB, u.DelC) && !E.areFriends(u.DelB, u.DelA));
+  assert.deepEqual(db.prepare('SELECT user_id FROM memberships WHERE circle_id = ?').all(cB.id), [{ user_id: u.DelC }]);
+  for (const n of ['DelB', 'DelC']) {
+    const seen = updates(n, T0 + 33 * MIN);
+    assert.ok(seen.some((x) => x.proposal?.proposal_id === bp.id && ['changed', 'cancelled'].includes(x.kind)), `S8.4: ${n} hears the plan changed`);
+    assert.ok(!JSON.stringify(seen).includes('DelA'), `S8.4: ${n} is not told who`);
+  }
+  assert.ok(pool('DelB').every((w) => w.wish_id !== aWish), 'S8.4: A\'s wish is gone from the pool');
+  assert.equal(typeof E.sendMessage(u.DelB, u.DelA, 'hi', T0 + 33 * MIN), 'string', 'S8.4: A is not a friend any more');
+}
+// --- D1: a plan on the deleted user's own wish is cancelled for everyone going, with the usual nameless notice ---
+{
+  for (const n of ['GoneA', 'GoneB', 'GoneC', 'GoneD']) { u[n] = createUser(n).id; K[n] = openerOf(issueKey(u[n])); }
+  const cA = circle('GoneA', 'G圈');
+  joins(cA, 'GoneB', 'GoneC', 'GoneD');
+  for (const n of ['GoneA', 'GoneB', 'GoneC', 'GoneD']) free(n, '2026-12-19', 'dinner');
+  const aWish = wish('GoneA', '夜市', 3, 3, [cA.id]);
+  plus('GoneB', aWish, T0); plus('GoneC', aWish, T0); plus('GoneD', aWish, T0 + 1);
+  E.tick(T0 + MIN);
+  const [ap] = proposalsOf(aWish);
+  for (const n of ['GoneA', 'GoneB', 'GoneC', 'GoneD']) join_(n, ap.id, T0 + 2 * MIN);
+  E.tick(T0 + 30 * MIN);
+  assert.equal(proposalsOf(aWish)[0].status, 'confirmed');
+  for (const n of ['GoneB', 'GoneC']) assert.deepEqual(E.plansFor(u[n], T0 + 30 * MIN).map((p) => p.proposal_id), [ap.id]);
+  // GoneD said yes but got no seat. Leaving the plan the ordinary way would ask D to fill in and wake D's Agent, for a plan deleted a moment later.
+  db.prepare("UPDATE users SET wake_url = 'https://a.example/d', wake_token = 'k', wake_secret = ? WHERE id = ?").run(W.newSecret(), u.GoneD);
+  updates('GoneD', T0 + 30 * MIN);
+  const woken = wakes.length;
+  E.deleteAccount(u.GoneA, T0 + 31 * MIN);
+  await settle();
+  assert.equal(wakes.length, woken, 'D1: nobody is asked to fill in a plan that is being deleted');
+  assert.deepEqual(updates('GoneD', T0 + 32 * MIN), [], 'D1: the one left out hears nothing');
+  assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), [], 'D1: no dangling row');
+  for (const n of ['GoneB', 'GoneC']) {
+    const seen = updates(n, T0 + 32 * MIN);
+    assert.deepEqual(seen.filter((x) => x.kind === 'cancelled').map((x) => x.message), ['「夜市」這次行程有變，下次再約。請刪掉行事曆上這筆私人事件。'], `D1: ${n} hears it once`);
+    assert.ok(!/GoneA|刪除|帳號/.test(JSON.stringify(seen)), `D1: ${n} is not told who, nor that an account went`);
+    assert.deepEqual(E.plansFor(u[n], T0 + 32 * MIN), [], `D1: gone from ${n}'s plans`);
+  }
+  // Said yes, but the plan had not formed: nothing is in the calendar, so there is nothing to cancel and nothing to reveal.
+  for (const n of ['GoneE', 'GoneF']) { u[n] = createUser(n).id; K[n] = openerOf(issueKey(u[n])); }
+  const cE = circle('GoneE', 'E圈');
+  joins(cE, 'GoneF');
+  for (const n of ['GoneE', 'GoneF']) free(n, '2026-12-20', 'dinner');
+  const eWish = wish('GoneE', '看展', 2, 2, [cE.id]);
+  plus('GoneF', eWish, T0 + 40 * MIN);
+  E.tick(T0 + 41 * MIN);
+  const [ep] = proposalsOf(eWish);
+  join_('GoneF', ep.id, T0 + 42 * MIN);
+  assert.equal(proposalsOf(eWish)[0].status, 'open');
+  E.deleteAccount(u.GoneE, T0 + 43 * MIN);
+  const seenF = updates('GoneF', T0 + 44 * MIN);
+  assert.deepEqual(seenF.filter((x) => ['cancelled', 'changed', 'proposal'].includes(x.kind)), [], 'D1: a plan that never formed ends without a notice');
+  assert.ok(!JSON.stringify(seenF).includes('GoneE'), 'D1: GoneF is not told who');
 }
 console.log('ENGINE OK');

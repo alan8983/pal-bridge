@@ -34,7 +34,17 @@ export const config = {
   messagesPerHour: num('MESSAGES_PER_HOUR', 30), // per sender
   matchRetryHours: num('MATCH_RETRY_HOURS', 6), // a wish no slot fits by calendar waits this long before matching is tried again
   maxAgents: num('MAX_AGENTS', 10), // connected Agents (tokens) per account
+  // OAuth tokens (auth.ts issueSession). 0 seconds: access tokens never expire, for an Agent that turns out not to refresh.
+  accessTokenSeconds: num('ACCESS_TOKEN_SECONDS', 3600),
+  refreshTokenDays: num('REFRESH_TOKEN_DAYS', 30),
+  // Per client IP on the endpoints that need no login (auth.ts limited): requests per window.
+  registerPerHour: num('REGISTER_PER_HOUR', 20),
+  authorizePerHour: num('AUTHORIZE_PER_HOUR', 30), // consent form posts, Google and Facebook included
+  linkCodesPer10Min: num('LINK_CODES_PER_10_MIN', 5), // 通行碼 or 連接碼 typed on the consent page
+  tokenPerMinute: num('TOKEN_PER_MINUTE', 30),
+  joinPerMinute: num('JOIN_PER_MINUTE', 60), // invite pages
   tickSeconds: num('TICK_SECONDS', 60),
+  statsSeconds: num('STATS_SECONDS', 3600), // the "last hour" timing line (server.ts); shorter only so a test sees it
   updatesLookbackHours: num('UPDATES_LOOKBACK_HOURS', 48),
 };
 

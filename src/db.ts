@@ -121,7 +121,7 @@ CREATE TABLE IF NOT EXISTS messages (
   text TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
--- One row per invite link: single use (deleted when used), gone after INVITE_DAYS. agent/agent_code: the inviter's
+-- One row per invite link: single use (used_by set when used), gone after INVITE_DAYS. agent/agent_code: the inviter's
 -- Agent product and their invite code for it, shown on the invite page.
 CREATE TABLE IF NOT EXISTS invites (
   token TEXT PRIMARY KEY,
@@ -190,6 +190,8 @@ CREATE TABLE IF NOT EXISTS shown (
   at TEXT NOT NULL,
   PRIMARY KEY (user_id, update_id)
 );
+-- Onboarding funnel (npm run funnel): totals per step, nothing about who. Kept when an account is deleted.
+CREATE TABLE IF NOT EXISTS funnel (event TEXT PRIMARY KEY, count INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS events_user_time ON events (user_id, created_at);
 CREATE INDEX IF NOT EXISTS pm_user ON proposal_members (user_id);
 CREATE INDEX IF NOT EXISTS proposals_status ON proposals (status);
@@ -220,6 +222,12 @@ for (const [table, col, def] of [
   // toggling off/on cannot re-arm match() to probe a friend's free time slot by slot (only a genuinely new +1'er does).
   ['plus_ones', 'active', 'INTEGER NOT NULL DEFAULT 1'],
   ['wishes', 'tried_at', 'TEXT'], // last time matching found no slot that fits by calendar alone (engine.ts match)
+  // Who used the invite (single use): kept until it expires, so that same person's Agent calling join_circle after the
+  // authorize page already joined them (oauth.ts) is answered as a success. Anyone else still finds it used.
+  ['invites', 'used_by', 'TEXT REFERENCES users(id)'],
+  ['users', 'sent_first', 'INTEGER NOT NULL DEFAULT 0'], // counted in funnel first_message_sent; a flag, since delete_messages erases the rows
+  // JSON copy of the plan a 'cancelled' event is about, when its proposal and wish rows were deleted (engine.ts deleteAccount).
+  ['events', 'gone', 'TEXT'],
 ]) {
   if (!cols(table).includes(col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
 }
@@ -234,6 +242,10 @@ db.prepare = ((sql: string) => {
   if (!s) statements.set(sql, s = compile(sql));
   return s;
 }) as typeof db.prepare;
+
+export const FUNNEL = ['invite_opened', 'consent_shown', 'consent_given', 'join_circle', 'first_message_sent'] as const;
+export const countStep = (event: (typeof FUNNEL)[number]) =>
+  db.prepare('INSERT INTO funnel (event, count) VALUES (?, 1) ON CONFLICT (event) DO UPDATE SET count = count + 1').run(event);
 
 // Fold the write-ahead log into the main file at start, so a copy of the .db file alone is a usable backup.
 db.pragma('wal_checkpoint(TRUNCATE)');

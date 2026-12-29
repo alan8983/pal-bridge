@@ -1,7 +1,7 @@
 // MCP authorization (spec 2025-06-18 / 2025-11-25): this server is its own OAuth 2.1 authorization server.
 // The client (Muse) adds only the /mcp URL, gets a 401 pointing here, registers itself, sends the user to
-// /oauth/authorize, then trades the code (PKCE S256) for an access token. The token is the user's API key,
-// so /mcp auth is unchanged.
+// /oauth/authorize, then trades the code (PKCE S256) for an access token that expires and a refresh token that rotates
+// (auth.ts issueSession, refreshSession).
 // Who the user is: with a login set up (config.ts LOGINS), Google or Facebook (authorize page -> /oauth/google -> Google ->
 // /oauth/google/callback; /oauth/meta likewise); the first time it then asks for a nickname, or a link code when the user already
 // has an account. Without any, or when the user goes on without one (nologin=1), only a nickname: they are shown a 通行碼 once, which
@@ -9,13 +9,12 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
 import { isIP } from 'node:net';
-import dns from 'node:dns';
 import { config, LOGINS, type Provider } from './config.ts';
-import { cols, db } from './db.ts';
-import { addLogin, createUser, issueToken, keysOf, newPass, passIfNone, passLogin, redeemLinkCode, shortText, userOfLogin, type Login } from './auth.ts';
-import { agentAdded } from './engine.ts';
-import { isPublic } from './wake.ts';
-import { COPY, icon, page, say } from './web.ts';
+import { cols, countStep, db } from './db.ts';
+import { addLogin, createUser, issueSession, keysOf, limited, refreshSession, newPass, passIfNone, passLogin, redeemLinkCode, shortText, userOfLogin, type Login } from './auth.ts';
+import { agentAdded, joinCircle, liveInvite } from './engine.ts';
+import { pinnedRequest } from './wake.ts';
+import { COPY, icon, INVITE_COOKIE, page, say, setCookie, tooMany } from './web.ts';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS oauth_clients (client_id TEXT PRIMARY KEY, redirect_uris TEXT NOT NULL, name TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
@@ -36,11 +35,24 @@ const loginOn = LOGINS.length > 0;
 
 const cookie = (req: IncomingMessage, name: string) =>
   (req.headers.cookie ?? '').split(';').map((c) => c.trim()).find((c) => c.startsWith(name + '='))?.slice(name.length + 1);
-/** Scoped to our OAuth path so other apps on the host never see it. */
-function setCookie(res: ServerResponse, name: string, value: string, maxAge: number) {
-  const base = new URL(config.publicUrl);
-  const secure = base.protocol === 'https:' ? '; Secure' : '';
-  res.setHeader('set-cookie', `${name}=${value}; Path=${base.pathname.replace(/[/]$/, '')}/oauth; Max-Age=${maxAge}; HttpOnly; SameSite=Lax${secure}`);
+/** The token of the live invite this browser opened (web.ts), unless it is its own account's: the consent page then says so. */
+const invited = (req: IncomingMessage, known?: { id: string }) => {
+  const token = cookie(req, INVITE_COOKIE) ?? '', inv = liveInvite(token, Date.now());
+  return inv && inv.owner_id !== known?.id ? token : undefined;
+};
+
+/**
+ * The user is in: the invite is used now, as join_circle would, but only the one whose notice was on the page they agreed
+ * on (shown, carried in the form or the pending login) and still in the cookie: not one the cookie gained since, in another
+ * tab, nor one the page never mentioned. Whatever is wrong with it (used, expired, the user's own), the authorization goes
+ * on, and the cookie is cleared either way.
+ */
+function joinInvited(req: IncomingMessage, res: ServerResponse, userId: string, shown: string | null) {
+  const token = cookie(req, INVITE_COOKIE);
+  if (token === undefined) return;
+  setCookie(res, INVITE_COOKIE, '', 0);
+  if (!shown || shown !== token) return;
+  try { joinCircle(userId, token, Date.now()); } catch { /* never fails the authorization */ }
 }
 
 type Known = { id: string; display_name: string; has_login: number };
@@ -109,6 +121,7 @@ async function metaSub(code: string): Promise<string | null> {
   } catch (e) { console.error('facebook login failed:', (e as Error).name); return null; }
 }
 
+const GRANTS = ['authorization_code', 'refresh_token'];
 export const resourceMetadataUrl = () => `${config.publicUrl}/.well-known/oauth-protected-resource`;
 
 function json(res: ServerResponse, status: number, body: unknown) {
@@ -135,41 +148,45 @@ const goodRedirect = (u: unknown) => {
 };
 
 /** Registered redirect URIs for a client: dynamic registration, or a Client ID Metadata Document (client_id is a URL). */
-async function redirectUris(clientId: string): Promise<string[] | null> {
+export async function redirectUris(clientId: string): Promise<string[] | null> {
   const row = db.prepare('SELECT redirect_uris FROM oauth_clients WHERE client_id = ?').get(clientId) as { redirect_uris: string } | undefined;
   if (row) return JSON.parse(row.redirect_uris);
   let host: string;
   // "localhost." with a trailing dot is still localhost.
   // https on the default port only, no credentials: a client_id with a port could reach an internal service on an odd port.
   try { const u = new URL(clientId); if (u.protocol !== 'https:' || u.port || u.username || u.password) return null; host = u.hostname.replace(/\.+$/, ''); } catch { return null; }
-  // Never fetch our own machine or a private address. Reject IP literals and loopback names, then resolve the host and
-  // refuse it if any address is non-public (internal names, cloud metadata at 169.254.169.254, etc.).
-  // ponytail: fetch() re-resolves, so active DNS rebinding between this check and the fetch is still possible — pin the
-  // resolved address with a custom lookup (see wake.ts) if that ever matters.
+  // Never fetch our own machine or a private address. IP literals skip DNS (and so the check below), loopback names are refused here;
+  // every other host is resolved once at connect time and refused if any address is non-public (internal names, cloud
+  // metadata at 169.254.169.254, etc.). The socket goes to the address checked, so DNS rebinding gains nothing (wake.ts).
   if (LOOPBACK.includes(host) || host.endsWith('.localhost') || isIP(host.replace(/^\[|\]$/g, ''))) return null;
-  try { const addrs = await dns.promises.lookup(host, { all: true }); if (!addrs.length || addrs.some((a) => !isPublic(a.address))) return null; } catch { return null; }
+  const raw = await new Promise<string | null>((ok) => {
+    pinnedRequest(clientId, { method: 'GET' }, (res) => {
+      if (res.statusCode !== 200) { res.destroy(); return ok(null); } // a redirect too
+      const chunks: Buffer[] = [];
+      let size = 0;
+      res.on('data', (c: Buffer) => {
+        size += c.length;
+        if (size > 20_000) { res.destroy(); ok(null); } else chunks.push(c);
+      });
+      res.on('end', () => ok(Buffer.concat(chunks).toString('utf8')));
+      res.on('error', () => ok(null));
+      res.on('close', () => ok(null)); // cut off (deadline) before the end; after 'end' this changes nothing
+    }).on('error', () => ok(null)).end();
+  });
   try {
-    const res = await fetch(clientId, { redirect: 'error', signal: AbortSignal.timeout(5000) });
-    const chunks: Buffer[] = [];
-    let size = 0;
-    for await (const c of res.body ?? []) {
-      size += c.length;
-      if (size > 20_000) return null;
-      chunks.push(Buffer.from(c));
-    }
-    const doc = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { redirect_uris?: unknown };
+    const doc = JSON.parse(raw ?? '') as { redirect_uris?: unknown };
     return Array.isArray(doc.redirect_uris) && doc.redirect_uris.every(goodRedirect) ? doc.redirect_uris as string[] : null;
   } catch { return null; }
 }
 
-/** What the user's own list of Agents calls this one: the app's name, else the host it logs in from. */
-function agentName(clientId: string, redirectUri: string): string {
-  const row = db.prepare('SELECT name FROM oauth_clients WHERE client_id = ?').get(clientId) as { name: string | null } | undefined;
-  return shortText([...String(row?.name ?? '')].slice(0, 20).join('')) ?? new URL(redirectUri).hostname.slice(0, 60);
-}
+/**
+ * What the consent page and the user's own list of Agents call this one: the host it sends codes to. A self-registered
+ * client names itself, so "Muse" from evil.example would be a lie on the consent page; only our fixed muse client is named.
+ */
+const agentName = (clientId: string, redirectUri: string) => clientId === 'muse' ? 'Muse' : new URL(redirectUri).hostname.slice(0, 60);
 
 /** A checked authorization request, or null when it was already answered with an error. */
-async function checkRequest(res: ServerResponse, p: URLSearchParams) {
+async function checkRequest(req: IncomingMessage, res: ServerResponse, p: URLSearchParams) {
   const clientId = p.get('client_id') ?? '';
   const redirectUri = p.get('redirect_uri') ?? '';
   const challenge = p.get('code_challenge') ?? '';
@@ -188,8 +205,10 @@ async function checkRequest(res: ServerResponse, p: URLSearchParams) {
   }
   return {
     agent: { name: agentName(clientId, redirectUri), host: new URL(redirectUri).host },
-    /** Sends the user back to their Agent with a code for this account. With a new 通行碼, by way of the page that shows it. */
-    grant(userId: string, pass?: string) {
+    /** Sends the user back to their Agent with a code for this account. With a new 通行碼, by way of the page that shows it. invite: the one the consent page showed. */
+    grant(userId: string, pass: string | undefined, invite: string | null) {
+      joinInvited(req, res, userId, invite);
+      countStep('consent_given');
       const code = randomBytes(24).toString('base64url');
       db.prepare('INSERT INTO oauth_codes (code, client_id, user_id, redirect_uri, challenge, expires_at) VALUES (?, ?, ?, ?, ?, ?)')
         .run(code, clientId, userId, redirectUri, challenge, Date.now() + 10 * 60e3);
@@ -200,7 +219,8 @@ async function checkRequest(res: ServerResponse, p: URLSearchParams) {
 }
 
 // Our own form fields; the rest of the request is carried along in hidden inputs.
-const OURS = ['name', 'reuse', 'link_code', 'nologin'];
+// invite: the invite whose notice the page showed, so it is ours too and never part of the OAuth request compared.
+const OURS = ['name', 'reuse', 'link_code', 'nologin', 'invite'];
 const theirs = (p: URLSearchParams) => new URLSearchParams([...p].filter(([k]) => !OURS.includes(k)));
 const sameRequest = (a: URLSearchParams, b: URLSearchParams) => theirs(a).toString() === theirs(b).toString();
 
@@ -225,10 +245,10 @@ button.pick::after{content:"→";margin-left:auto}
 .picks:has([open])>.tip{display:none}.picks>.tip{margin-bottom:10px}.pick form .tip{margin:-8px 0 16px}
 .pass .say{font:700 clamp(1.15rem,5.6vw,1.7rem)/1.4 ui-monospace,Consolas,monospace;text-align:center;white-space:nowrap}</style>`;
 
-/** The consent page. login: Google or Facebook still has to say who this is, unless the user goes on without one. known: the account this browser used. */
-function askPage(res: ServerResponse, p: URLSearchParams, agent: Agent, o: { login: boolean; known?: Known; bad?: 'name' | 'code' }) {
+/** The consent page. login: Google or Facebook still has to say who this is, unless the user goes on without one. known: the account this browser used. invite: the one it tells about. */
+function askPage(res: ServerResponse, p: URLSearchParams, agent: Agent, o: { login: boolean; known?: Known; bad?: 'name' | 'code'; invite?: string }) {
   const form = (inner: string, path = 'authorize') => `<form method="post" action="${esc(config.publicUrl)}/oauth/${path}">${
-    [...theirs(p)].map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`).join('')}${inner}</form>`;
+    [...theirs(p), ...(o.invite ? [['invite', o.invite]] : [])].map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`).join('')}${inner}</form>`;
   // Marks a choice to go without a login, so a nickname sent after the login ran out never quietly makes an account without it.
   const nologin = o.login ? '<input type="hidden" name="nologin" value="1">' : '';
   const row = (ico: string, text: string) => `<button class="pick">${ico}${text}</button>`;
@@ -237,7 +257,7 @@ ${bad ? `<p role="alert"><strong>${bad}</strong></p>` : ''}${form(inner)}</detai
   const tip = (text: string) => `<div class="tip">${text}</div>`; // points up at the row before it, gone once a row is open
   const first = tip('第一次來，按這個'); // at Google when it is on (no 通行碼 to keep), else at the nickname
   page(res, 200, '連接 Pal-Bridge', `${STYLE}
-<h1>讓 ${esc(agent.name)} 替你跟朋友傳訊息？</h1>
+<h1>讓 ${esc(agent.name)} 替你跟朋友傳訊息？</h1>${o.invite ?'\n<p>同意後，也會和邀請你的朋友成為好友。</p>' : ''}
 <div class="bridge"><div class="me">${icon('<path d="M4 3h16v13H11l-5 5v-5H4z"/>')}<b>${esc(agent.name)}<br>${esc(agent.host)}</b></div>
 <svg class="arch" viewBox="0 0 120 50" role="img" aria-label="經過 Pal-Bridge"><path d="M4 46Q60 -30 116 46M0 46H120" fill="none" stroke="var(--accent)" stroke-width="5"/><circle cx="60" cy="8" r="7" fill="var(--red)"/></svg>
 <div class="pal">${PERSON}<b>你的朋友<br>&nbsp;</b></div></div>
@@ -282,7 +302,7 @@ export async function handleOAuth(req: IncomingMessage, res: ServerResponse, url
       token_endpoint: `${config.publicUrl}/oauth/token`,
       registration_endpoint: `${config.publicUrl}/oauth/register`,
       response_types_supported: ['code'],
-      grant_types_supported: ['authorization_code'],
+      grant_types_supported: GRANTS,
       code_challenge_methods_supported: ['S256'],
       token_endpoint_auth_methods_supported: ['none'],
       client_id_metadata_document_supported: true,
@@ -291,6 +311,7 @@ export async function handleOAuth(req: IncomingMessage, res: ServerResponse, url
   }
 
   if (path === '/oauth/register' && req.method === 'POST') {
+    if (limited(req, 'register')) { json(res, 429, { error: 'too_many_requests' }); return true; }
     const meta = JSON.parse((await body(req)) || '{}') as { redirect_uris?: unknown; client_name?: string };
     const uris = Array.isArray(meta.redirect_uris) ? meta.redirect_uris.filter((u): u is string => typeof u === 'string') : [];
     if (!uris.length || uris.length > 10 || !uris.every(goodRedirect)) { json(res, 400, { error: 'invalid_redirect_uri' }); return true; }
@@ -298,7 +319,7 @@ export async function handleOAuth(req: IncomingMessage, res: ServerResponse, url
     db.prepare('INSERT INTO oauth_clients (client_id, redirect_uris, name) VALUES (?, ?, ?)').run(clientId, JSON.stringify(uris), meta.client_name ?? null);
     // Public client with PKCE: no secret.
     json(res, 201, { client_id: clientId, redirect_uris: uris, client_name: meta.client_name, token_endpoint_auth_method: 'none',
-      grant_types: ['authorization_code'], response_types: ['code'] });
+      grant_types: GRANTS, response_types: ['code'] });
     return true;
   }
 
@@ -311,10 +332,17 @@ export async function handleOAuth(req: IncomingMessage, res: ServerResponse, url
       page(res, 403, '授權失敗', '<h1>這個連接請求無效</h1>');
       return true;
     }
+    if (req.method === 'POST' && limited(req, 'authorize')) { tooMany(res); return true; }
     const p = req.method === 'POST' ? new URLSearchParams(await body(req)) : url.searchParams;
-    const ask = await checkRequest(res, p);
+    const ask = await checkRequest(req, res, p);
     if (!ask) return true;
-    if (provider) { startLogin(res, provider, theirs(p)); return true; }
+    if (provider) {
+      // The invite rides with the pending login, so the callback joins what this page showed, not what the cookie says by then.
+      const carry = theirs(p), invite = p.get('invite');
+      if (invite) carry.set('invite', invite);
+      startLogin(res, provider, carry);
+      return true;
+    }
 
     const post = req.method === 'POST';
     // Only a login for this very request counts, not one left over from connecting another Agent.
@@ -322,6 +350,7 @@ export async function handleOAuth(req: IncomingMessage, res: ServerResponse, url
     const pending = nologin ? undefined : loginOf(req);
     const login: Login | null = pending?.sub && sameRequest(new URLSearchParams(pending.params), p) ? { provider: pending.provider, sub: pending.sub } : null;
     const linkCode = post ? p.get('link_code') : null;
+    if (linkCode && limited(req, 'link_code')) { tooMany(res); return true; } // counted before it is tried, so a right guess past the limit is not redeemed
     // With logins on, the cookie only opens an account that has none.
     const cookieUser = browserUser(req);
     const known = loginOn && cookieUser?.has_login ? undefined : cookieUser;
@@ -339,13 +368,14 @@ export async function handleOAuth(req: IncomingMessage, res: ServerResponse, url
       userId = (login && userOfLogin(login)?.id) || createUser(name, login ?? passLogin(pass!)).id;
     }
     if (!userId) {
-      askPage(res, p, ask.agent, { login: loginOn && !login, known, bad: linkCode ? 'code' : post && p.has('name') ? 'name' : undefined });
+      if (!post) countStep('consent_shown');
+      askPage(res, p, ask.agent, { login: loginOn && !login, known, bad: linkCode ? 'code' : post && p.has('name') ? 'name' : undefined, invite: invited(req, known) });
       return true;
     }
     if (login) db.prepare('DELETE FROM oauth_logins WHERE id = ?').run(pending!.id);
     // Not for a link code: the cookie would let this browser back in after the user disconnected that Agent.
     if (!linkCode && !login) rememberBrowser(res, userId);
-    ask.grant(userId, pass ?? passIfNone(userId));
+    ask.grant(userId, pass ?? passIfNone(userId), p.get('invite'));
     return true;
   }
 
@@ -360,25 +390,31 @@ export async function handleOAuth(req: IncomingMessage, res: ServerResponse, url
     const code = url.searchParams.get('code');
     const sub = code ? await (provider === 'google' ? googleSub : metaSub)(code) : null;
     if (!sub) {
-      page(res, 400, '登入失敗', `<h1>登入沒有完成</h1><p><a class="btn" href="${esc(config.publicUrl)}/oauth/authorize?${esc(login.params)}">再試一次</a></p>`);
+      page(res, 400, '登入失敗', `<h1>登入沒有完成</h1><p><a class="btn" href="${esc(config.publicUrl)}/oauth/authorize?${esc(theirs(p).toString())}">再試一次</a></p>`);
       return true;
     }
-    const ask = await checkRequest(res, p);
+    const ask = await checkRequest(req, res, p);
     if (!ask) return true;
     const user = userOfLogin({ provider, sub });
     if (user) {
       db.prepare('DELETE FROM oauth_logins WHERE id = ?').run(login.id);
-      ask.grant(user.id); // consent was given on the page before the login
+      ask.grant(user.id, undefined, p.get('invite')); // consent was given on the page before the login
       return true;
     }
     db.prepare('UPDATE oauth_logins SET sub = ? WHERE id = ?').run(sub, login.id);
-    const known = browserUser(req);
-    askPage(res, p, ask.agent, { login: false, known: known?.has_login ? undefined : known });
+    const known = browserUser(req), offer = known?.has_login ? undefined : known;
+    askPage(res, p, ask.agent, { login: false, known: offer, invite: invited(req, offer) });
     return true;
   }
 
   if (path === '/oauth/token' && req.method === 'POST') {
+    if (limited(req, 'token')) { json(res, 429, { error: 'too_many_requests' }); return true; }
     const p = formOrJson(await body(req), req.headers['content-type']);
+    if (p.get('grant_type') === 'refresh_token') {
+      const grant = refreshSession(p.get('refresh_token') ?? '', p.get('client_id') ?? '');
+      json(res, grant ? 200 : 400, grant ?? { error: 'invalid_grant' });
+      return true;
+    }
     if (p.get('grant_type') !== 'authorization_code') { json(res, 400, { error: 'unsupported_grant_type' }); return true; }
     const row = db.prepare('SELECT * FROM oauth_codes WHERE code = ?').get(p.get('code') ?? '') as
       { client_id: string; user_id: string; redirect_uri: string; challenge: string; expires_at: number } | undefined;
@@ -388,11 +424,11 @@ export async function handleOAuth(req: IncomingMessage, res: ServerResponse, url
       && (!p.get('redirect_uri') || row.redirect_uri === p.get('redirect_uri'))
       && createHash('sha256').update(verifier).digest('base64url') === row.challenge;
     if (!ok) { json(res, 400, { error: 'invalid_grant' }); return true; }
-    // No expiry, no refresh token: same lifetime as an API key. Revoke = rekey (drops every token of the account).
-    // Every token is one more key each message is sealed for, so an unbounded pile is a way to stall the process.
+    // A new Agent each time; a refresh is the same Agent, so it neither counts here nor announces itself.
+    // Every Agent is one more key each message is sealed for, so an unbounded pile is a way to stall the process.
     if (keysOf(row.user_id).length >= config.maxAgents) { json(res, 400, { error: 'invalid_grant', error_description: `too many Agents connected (max ${config.maxAgents}); disconnect one first` }); return true; }
     const another = keysOf(row.user_id).length > 0;
-    json(res, 200, { access_token: issueToken(row.user_id, agentName(row.client_id, row.redirect_uri)), token_type: 'Bearer' });
+    json(res, 200, issueSession(row.user_id, agentName(row.client_id, row.redirect_uri), row.client_id));
     if (another) agentAdded(row.user_id, Date.now());
     return true;
   }
